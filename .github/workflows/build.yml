@@ -1,0 +1,95 @@
+name: Build firmware and keymap
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    # Pinned: ubuntu-latest became 26.04 in November 2026, and nrf-mpsl-sys's
+    # bindgen step, which runs the image's own clang against the ARM headers,
+    # stopped finding the stdint types there (unknown type name 'uint32_t').
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.1  # pinned: vendored rmk fails on newer stable (pin! macro change)
+          targets: thumbv7em-none-eabihf
+          components: rust-src, llvm-tools, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      # p256-cortex-m4-sys (pulled in by RMK's BLE pairing since the 0.10
+      # upgrade) assembles its curve code with the ARM GCC, which the runner
+      # does not ship.
+      - name: Install the ARM GCC
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+
+      - name: Install cargo-make
+        run: cargo install cargo-make
+
+      - name: Build UF2 firmware (central + peripheral + reset)
+        run: cargo make uf2
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: parix42-firmware-${{ github.sha }}
+          path: |
+            build/parix42-rmk-central.uf2
+            build/parix42-rmk-peripheral.uf2
+            build/parix42-rmk-reset.uf2
+
+      # Every push to main refreshes the "latest" release, so the download
+      # links in the README always point at firmware built from main's head.
+      - name: Publish the latest firmware release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create latest \
+            --title "Parix 42 firmware (latest from main)" \
+            --notes "Built from ${{ github.sha }}. Flash parix42-rmk-central.uf2 on the LEFT half and parix42-rmk-peripheral.uf2 on the RIGHT half; see the README." \
+            build/parix42-rmk-central.uf2 \
+            build/parix42-rmk-peripheral.uf2 \
+            build/parix42-rmk-reset.uf2
+
+  keymap:
+    # Redraw docs/keymap.svg from keyboard.toml after every push and commit it
+    # back in the pusher's name, so the picture in the README is never stale.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install keymap-drawer
+        run: pip install keymap-drawer==0.23.0
+
+      - name: Draw the keymap
+        run: python3 scripts/keymap_docs.py --out docs/keymap.svg
+
+      - name: Commit the keymap if it changed
+        run: |
+          if git diff --quiet -- docs/keymap.svg; then
+            echo "keymap unchanged"
+            exit 0
+          fi
+          git config user.name "$(git log -1 --format=%an)"
+          git config user.email "$(git log -1 --format=%ae)"
+          git add docs/keymap.svg
+          git commit -m "docs: keymap drawn from $(git rev-parse --short HEAD) [skip ci]"
+          git push

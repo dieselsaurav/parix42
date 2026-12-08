@@ -1,0 +1,363 @@
+# ============================================================================
+# Parix 42 — Corne V4 Pro Micro Edition PCB (Kea Workshop), 2x nice!nano v2
+# (nRF52840), wireless BLE, Azoteq TPS43 trackpad on the right half.
+#   Left half  = central    (talks USB/BLE to the host, owns the keymap, runs Vial)
+#   Right half = peripheral (talks BLE to the central only; carries the trackpad)
+#
+# The firmware is the Parix 52's (dieselsaurav/parix52, commit 301802d) with
+# the 42-key layout of the Corne port (dieselsaurav/parix-rmk-corne), which
+# runs on this same PCB.
+# This file IS the firmware's keymap: read at COMPILE TIME by the RMK
+# proc-macro (via KEYBOARD_TOML_PATH in .cargo/config.toml).
+#
+# Pin map = ZMK `corne` shield + nice!nano pro_micro mapping:
+#   rows  pro_micro 4,5,6,7          = P0_22 P0_24 P1_00 P0_11
+#   cols  pro_micro 21,20,19,18,15,14 (left, mirrored on the right)
+# (pro_micro → nRF pin table verified 1:1 against the working sofle-rmk port.)
+# ============================================================================
+[keyboard]
+name = "parix42-rmk"
+product_name = "Parix 42"
+vendor_id = 0x4c4b
+product_id = 0x5042
+manufacturer = "Parix"
+chip = "nrf52840"
+
+# Both DC/DC converters OFF, which is RMK's nRF default. REG1 was switched on
+# for a build on 2026-09-28 to cut radio current, and the board never came up
+# after flashing: a module without the DC/DC inductor (nice!nano clones often
+# omit it) loses its core supply the moment the converter is enabled. Do not
+# enable either without confirming the inductor is fitted on the module.
+[chip.nrf52840]
+dcdc_reg0 = false
+dcdc_reg1 = false
+
+# ----------------------------------------------------------------------------
+# ble_profiles_num = 4 defines the User0..User7 keycodes on the MEDIA layer:
+#   User0-3 = select profile BT0-BT3, User4 = next, User5 = prev,
+#   User6 = clear-bond (ZMK BT_CLR), User7 = toggle USB/BLE (ZMK OUT_TOG).
+# The MEDIA layer below and config/vial.json hard-code these positions.
+# ----------------------------------------------------------------------------
+[rmk]
+ble_profiles_num = 4
+# 14 combos ported from ZMK (default slot limit is 8)
+combo_max_num = 16
+# Sleep after 10 minutes without a key or a pointer move on either half: the
+# OLED and the trackpad lose their supply (src/rail.rs switches the module's
+# VCC output off) and the split link relaxes. Any key on either half wakes
+# everything; the trackpad cannot, it has no power then.
+# (RMK has no ZMK-style System-OFF deep sleep.)
+split_central_sleep_timeout_seconds = 600
+
+# On-chip flash storage (Vial live-remaps, BLE bonds, selected profile
+# survive power-off).
+#
+# RMK's nRF default is 0xA0000 with 32 sectors; this image is ~490 KB and
+# the layout below keeps the store just under the bootloader instead.
+#
+# num_sectors is NOT left at RMK's default of 2 either. RMK writes EVERY key
+# of every layer into the store on first boot -- 4 x 12 x 8 = 384 entries at
+# ~16 bytes each, 6.1 KB -- plus the layout, behaviour and macro blobs and up
+# to four BLE bonds, about 9 KB live. sequential-storage keeps one page as
+# a migration buffer, so the live data has to fit in num_sectors - 1 pages
+# of 4 KB. With 2 sectors that is 4 KB: the keymap never fully stored, and
+# every Vial edit afterwards failed with "storage full" and was lost on the
+# next power-up. 8 sectors = 28 KB usable, and the macro refuses to build
+# a config whose keymap cannot fit.
+#
+# 0xEC000 + 8 x 4 KB ends at 0xF4000, exactly where the Adafruit bootloader
+# begins. memory.x caps the image at 0xEC000 so the linker refuses any build
+# that would reach the storage.
+[storage]
+start_addr = 0xEC000
+num_sectors = 8
+
+# ----------------------------------------------------------------------------
+# Bluetooth (host side) + battery reporting.
+# battery_adc_pin = "vddh": nRF52840 measures its own supply rail internally
+# (same as ZMK's zmk,battery-nrf-vddh in the corne overlays — no extra wiring).
+# default_tx_power = 8 dBm, same as ZMK CONFIG_BT_CTLR_TX_PWR_PLUS_8.
+# ----------------------------------------------------------------------------
+[ble]
+enabled = true
+battery_adc_pin = "vddh"
+adc_divider_measured = 2000
+adc_divider_total = 2806
+default_tx_power = 8
+
+# Vial unlock: hold the two inner LEFT THUMB keys — electrical (3,4)+(3,5)
+# = LT(1,Space) and LT(6,Tab) — while vial.rocks shows the unlock prompt.
+[host]
+unlock_keys = [[3, 4], [3, 5]]
+
+# ----------------------------------------------------------------------------
+# ELECTRICAL matrix: 4 rows x 12 cols (6 cols per half), 42 keys used.
+# Row 3 = thumb row: (3,3)-(3,5) left, (3,6)-(3,8) right — same as the ZMK
+# matrix transform. ,L/,R tags feed unilateral_tap in the HRM morse profile.
+# ----------------------------------------------------------------------------
+[layout]
+rows = 4
+cols = 12
+map = """
+(0,0,L) (0,1,L) (0,2,L) (0,3,L) (0,4,L) (0,5,L)   (0,6,R) (0,7,R) (0,8,R) (0,9,R) (0,10,R) (0,11,R)
+(1,0,L) (1,1,L) (1,2,L) (1,3,L) (1,4,L) (1,5,L)   (1,6,R) (1,7,R) (1,8,R) (1,9,R) (1,10,R) (1,11,R)
+(2,0,L) (2,1,L) (2,2,L) (2,3,L) (2,4,L) (2,5,L)   (2,6,R) (2,7,R) (2,8,R) (2,9,R) (2,10,R) (2,11,R)
+                        (3,3,L) (3,4,L) (3,5,L)   (3,6,R) (3,7,R) (3,8,R)
+"""
+
+# ============================================================================
+# KEYMAP — 8 layers: 0-6 = the seven typing layers (Miryoku-style, as on the
+# Corne port), 7 = DISPOFF (transparent; blanks the OLED, toggled by TG(7)
+# on MEDIA).
+# ============================================================================
+
+# Layer 0 — BASE. QWERTY, GACS home-row mods (tap = letter, hold = mod, tuned
+# by the HRM profile), Hyper on right pinky. Thumbs:
+# Escape=MEDIA Space=NAV Tab=MOUSE | Enter=SYM Backspace=NUM Delete=FUN.
+[keymap]
+layers = 8
+
+[[keymap.layer]]
+name = "BASE"
+keys = """
+Tab                    Q                W                E                 R                  T                  Y    U                  I                 O                P                    Backspace
+MT(Escape, LCtrl, HRM) MT(A, LGui, HRM) MT(S, LAlt, HRM) MT(D, LCtrl, HRM) MT(F, LShift, HRM) G                  H    MT(J, RShift, HRM) MT(K, RCtrl, HRM) MT(L, RAlt, HRM) MT(Quote, RGui, HRM) WM(No, LCtrl | LShift | LAlt | LGui)
+LShift                 Z                X                C                 V                  B                  N    M                  Comma             Dot              Slash                Escape
+                                                         LT(3, Escape, TL) LT(1, Space, TL)   LT(6, Tab, TL)     LT(4, Enter, TL) LT(2, Backspace, TL) LT(5, Delete, TL)
+"""
+
+# Layer 1 — NAV (hold SPACE). Vim arrows right home row, clipboard chords
+# top right (macOS: Cmd-based), pre-held GACS mods left home row.
+[[keymap.layer]]
+name = "NAV"
+keys = """
+No No   No   No    No     No     WM(Z, LGui | LShift) WM(V, LGui) WM(C, LGui) WM(X, LGui) WM(Z, LGui) No
+No LGui LAlt LCtrl LShift No     Left                 Down        Up          Right       CapsLock    No
+No No   No   No    No     No     Insert               Home        PageDown    PageUp      End         No
+                   No     No No  Enter                Backspace   Delete
+"""
+
+# Layer 2 — NUM (hold BACKSPACE). Columnar numpad on the left hand, mirror
+# mods on the right home row.
+[[keymap.layer]]
+name = "NUM"
+keys = """
+No LeftBracket Kc7 Kc8 Kc9 RightBracket    No No     No    No   No   No
+No Semicolon   Kc4 Kc5 Kc6 Equal           No RShift RCtrl RAlt RGui No
+No Grave       Kc1 Kc2 Kc3 Backslash       No No     No    No   No   No
+                   Dot Kc0 Minus           No No     No
+"""
+
+# Layer 3 — MEDIA (hold ESCAPE).
+#   top row     TG(7) = OLED dark, computer screen dimmer / brighter, then
+#               User10 / User11 = the OLED one step dimmer / brighter
+#   home row    previous, volume down, volume up, next
+#   bottom row  User7 = output USB <-> BLE, User0-3 = BT profile 1-4. Holding
+#               a profile key 5 s forgets its pairing and pairs afresh, so
+#               there is no separate clear-bond key (User6) to hit by accident.
+#   thumbs      stop, play/pause, mute
+# The OLED keys are a patch in vendor/rmk (PATCH.md); the level is kept
+# across power-offs.
+#   No Bootloader key. RMK's jump is a SOFT reset, the nRF52 watchdog
+#   survives a soft reset, and the Adafruit bootloader never feeds it: the
+#   DFU session would be killed 10 s in, mid-copy. Double-tap the reset
+#   button instead -- a PIN reset does clear the watchdog.
+[[keymap.layer]]
+name = "MEDIA"
+keys = """
+No No   No   No    No     No     TG(7)          BrightnessDown BrightnessUp User10     User11         No
+No LGui LAlt LCtrl LShift No     No             MediaPrevTrack AudioVolDown AudioVolUp MediaNextTrack No
+No No   No   No    No     No     User7          User0          User1        User2      User3          No
+                   No     No No  MediaStop      MediaPlayPause AudioMute
+"""
+
+# Layer 4 — SYM (hold ENTER). NUM layer with shift applied: same positions,
+# shifted symbols ({ & * ( } etc.). Thumbs: ( ) _.
+[[keymap.layer]]
+name = "SYM"
+keys = """
+No SHIFTED(LeftBracket) SHIFTED(Kc7) SHIFTED(Kc8) SHIFTED(Kc9) SHIFTED(RightBracket)    No No     No    No   No   No
+No SHIFTED(Semicolon)   SHIFTED(Kc4) SHIFTED(Kc5) SHIFTED(Kc6) SHIFTED(Equal)           No RShift RCtrl RAlt RGui No
+No SHIFTED(Grave)       SHIFTED(Kc1) SHIFTED(Kc2) SHIFTED(Kc3) SHIFTED(Backslash)       No No     No    No   No   No
+                                     SHIFTED(Kc9) SHIFTED(Kc0) SHIFTED(Minus)           No No     No
+"""
+
+# Layer 5 — FUN (hold DELETE). F-keys columnar like NUM.
+[[keymap.layer]]
+name = "FUN"
+keys = """
+No F12 F7 F8   F9    PrintScreen    No No     No    No   No   No
+No F11 F4 F5   F6    ScrollLock     No RShift RCtrl RAlt RGui No
+No F10 F1 F2   F3    Pause          No No     No    No   No   No
+          Menu Space Tab            No No     No
+"""
+
+# Layer 6 — MOUSE (hold TAB, or touch the trackpad). Pointer on the right
+# home row, scroll below, and the same three buttons on both sets of thumbs,
+# middle / left / right click: the left set is what the free hand reaches
+# while the right hand is on the pad, the right set serves keyboard mousing
+# from Tab.
+[[keymap.layer]]
+name = "MOUSE"
+keys = """
+No No   No   No    No     No     No             No             No           No              No No
+No LGui LAlt LCtrl LShift No     MouseLeft      MouseDown      MouseUp      MouseRight      No No
+No No   No   No    No     No     MouseWheelLeft MouseWheelDown MouseWheelUp MouseWheelRight No No
+            MouseBtn3 MouseBtn1 MouseBtn2       MouseBtn3      MouseBtn1    MouseBtn2
+"""
+
+# Layer 7 — DISPOFF (toggled by TG(7) on MEDIA). Fully transparent; only
+# signals the OLED renderer (layer == 7) to go dark.
+[[keymap.layer]]
+name = "DISPOFF"
+keys = """
+_______ _______ _______ _______ _______ _______    _______ _______ _______ _______ _______ _______
+_______ _______ _______ _______ _______ _______    _______ _______ _______ _______ _______ _______
+_______ _______ _______ _______ _______ _______    _______ _______ _______ _______ _______ _______
+                        _______ _______ _______    _______ _______ _______
+"""
+
+# ============================================================================
+# COMBOS — as on the Parix 52. Actions must match the keymap
+# tokens exactly (including morse profile args) to bind to those keys.
+# ============================================================================
+[behavior.combo]
+timeout = "50ms"
+combos = [
+    # Tier 1: essential
+    { actions = ["MT(F, LShift, HRM)", "MT(J, RShift, HRM)"], output = "CapsWordToggle" },
+    { actions = ["Q", "W"], output = "Escape" },
+    { actions = ["O", "P"], output = "Backspace" },
+    # Tier 2: high value
+    { actions = ["X", "C"], output = "WM(C, LGui)" },
+    { actions = ["C", "V"], output = "WM(V, LGui)" },
+    { actions = ["X", "V"], output = "WM(X, LGui)" },
+    # Tier 3: vertical symbol combos
+    { actions = ["MT(J, RShift, HRM)", "M"], output = "Minus" },
+    { actions = ["H", "N"], output = "SHIFTED(Minus)" },
+    { actions = ["MT(F, LShift, HRM)", "V"], output = "Equal" },
+    { actions = ["MT(S, LAlt, HRM)", "X"], output = "Grave" },
+    { actions = ["MT(L, RAlt, HRM)", "MT(Quote, RGui, HRM)"], output = "Semicolon" },
+]
+
+# ============================================================================
+# TAP-HOLD ("morse") tuning — timings carried over from the ZMK config:
+# tapping-term 200ms, require-prior-idle 150ms, quick-tap 175ms.
+#   HRM (home-row mods): flow-tap + permissive-hold + unilateral_tap —
+#     biased hard toward "it's a letter" (ZMK mt tap-preferred + prior-idle).
+#   TL (thumb and corner layer-taps): flow-tap OFF (holding Space for NAV
+#     mid-streak must not force a literal space), and normal mode = Miryoku's
+#     "tap-preferred": the key is a layer only once it has been held for the
+#     full hold_timeout. Permissive hold was tried and misfired: Space, then
+#     a letter tapped before the thumb came up, ran the MEDIA key under that
+#     letter (N switched the output, M the Bluetooth profile).
+# ============================================================================
+[behavior.morse]
+enable_flow_tap = true
+prior_idle_time = "150ms"
+hold_timeout = "200ms"
+gap_timeout = "175ms"
+
+[behavior.morse.profiles]
+HRM = { enable_flow_tap = true, permissive_hold = true, unilateral_tap = true, hold_timeout = "200ms", gap_timeout = "175ms" }
+TL = { enable_flow_tap = false, normal_mode = true, hold_timeout = "200ms", gap_timeout = "175ms" }
+
+# ============================================================================
+# SPLIT — halves talk BLE; only the central talks to the computer.
+# ble_addr: fixed static random addresses; the halves find each other by
+# these (unique per half, distinct from any other RMK board in range,
+# the Parix 52 and Corne pairs included).
+# ============================================================================
+[split]
+connection = "ble"
+
+# ---- LEFT half = central ----
+[split.central]
+rows = 4
+cols = 6
+row_offset = 0
+col_offset = 0
+ble_addr = [0x42, 0x10, 0x58, 0x49, 0x72, 0xd7]
+battery_adc_pin = "vddh"
+adc_divider_measured = 2000
+adc_divider_total = 2806
+
+# Pins read off the PCB's schematic (ref/corne-v4-pme in the case repo):
+# rows pro_micro 4,5,6,7; cols A3,A2,A1,A0,15,14 from the outer column in.
+# Diodes col2row. Default (deferred) debouncer: the eager "fast" one caused
+# stuck/repeating keys on the sofle port.
+[split.central.matrix]
+matrix_type = "normal"
+row_pins = ["P0_22", "P0_24", "P1_00", "P0_11"]
+col_pins = ["P0_31", "P0_29", "P0_02", "P1_15", "P1_13", "P1_11"]
+
+# Central OLED — SSD1306 128x32 on the display header, status renderer
+# (output/profile, battery, layer name). Event-driven only.
+# If content renders upside-down for your mount, change rotation to 180.
+[split.central.display]
+driver = "ssd1306"
+size = "128x32"
+rotation = 0
+renderer = "crate::status::StatusRenderer"
+
+[split.central.display.protocol.i2c]
+instance = "TWISPI0"
+sda = "P0_17"
+scl = "P0_20"
+
+# ---- RIGHT half = peripheral ----
+[[split.peripheral]]
+rows = 4
+cols = 6
+row_offset = 0
+col_offset = 6
+ble_addr = [0x43, 0x10, 0x58, 0x49, 0x72, 0xe8]
+battery_adc_pin = "vddh"
+adc_divider_measured = 2000
+adc_divider_total = 2806
+
+# Right half mirrors the left: cols 14,15,A0,A1,A2,A3 from the inner column out.
+[split.peripheral.matrix]
+matrix_type = "normal"
+row_pins = ["P0_22", "P0_24", "P1_00", "P0_11"]
+col_pins = ["P1_11", "P1_13", "P1_15", "P0_02", "P0_29", "P0_31"]
+
+# Right (peripheral): Azoteq TPS43 trackpad (IQS572, I2C address 0x74) on the
+# display header, in place of a display. Five wires, pad connector J1 to
+# the header's pads:
+#   J1 pin 6 SDA   -> header pad 1 (MOSI, P0.17)
+#   J1 pin 5 SCL   -> header pad 2 (SCK,  P0.20)
+#   J1 pin 4 VDDHI -> header pad 3 (VCC, 3.3 V, switched off while asleep)
+#   J1 pin 3 GND   -> header pad 4 (GND)
+#   J1 pin 1 RDY   -> header pad 5 (CS,   P0.06)
+#   J1 pin 2 NRST  -> not connected
+# The nRF's own pull-ups hold SDA and SCL (vendor/rmk PATCH.md).
+# NOT YET TRIED ON HARDWARE (2026-12-08): the wiring, the axes and the
+# gesture settings below are from the datasheets. If the cursor runs the
+# wrong way, the proc_ lines are the ones to change.
+[[split.peripheral.input_device.iqs5xx]]
+name = "trackpad"
+id = 0
+rdy = "P0_06"
+# Touching the pad holds the MOUSE layer (6) for 650 ms after the last motion:
+# the left thumbs become middle / left / right click for the hand that is not
+# on the pad.
+auto_layer = 6
+auto_layer_timeout_ms = 650
+# One-finger tap = left click, two-finger tap = right click, two fingers
+# moving up or down = wheel. The chip detects all three itself.
+tap = true
+two_finger_tap = true
+scroll = true
+# Pad counts of travel per wheel tick; the pad has about 48 counts per mm,
+# so 96 is a tick every 2 mm. Higher = slower.
+scroll_divisor = 96
+scroll_invert = false
+proc_swap_xy = false
+proc_invert_x = false
+proc_invert_y = false
+
+[split.peripheral.input_device.iqs5xx.i2c]
+instance = "TWISPI0"
+sda = "P0_17"
+scl = "P0_20"

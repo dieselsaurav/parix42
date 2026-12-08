@@ -1,0 +1,129 @@
+# cargo-make build chain for the parix42-rmk firmware.
+# All build outputs go into ./build/ (a gitignored staging dir), NEVER the repo
+# root.
+
+[tasks.install-llvm-tools]
+install_crate = { rustup_component_name = "llvm-tools" }
+
+[tasks.flip-link]
+install_crate = { crate_name = "flip-link", binary = "flip-link", test_arg = ["-h"] }
+
+# Ensure the staging dir exists before objcopy writes into it (objcopy will not
+# create parent directories on its own).
+[tasks.prepare-build-dir]
+command = "mkdir"
+args = ["-p", "build"]
+
+[tasks.objcopy-central]
+install_crate = { crate_name = "cargo-binutils", binary = "cargo", test_arg = [
+    "objcopy",
+    "--help",
+] }
+command = "cargo"
+args = [
+    "objcopy",
+    "--release",
+    "--bin",
+    "central",
+    "--",
+    "-O",
+    "ihex",
+    "build/parix42-rmk-central.hex",
+]
+dependencies = ["install-llvm-tools", "flip-link", "prepare-build-dir"]
+
+[tasks.objcopy-peripheral]
+install_crate = { crate_name = "cargo-binutils", binary = "cargo", test_arg = [
+    "objcopy",
+    "--help",
+] }
+command = "cargo"
+args = [
+    "objcopy",
+    "--release",
+    "--bin",
+    "peripheral",
+    "--",
+    "-O",
+    "ihex",
+    "build/parix42-rmk-peripheral.hex",
+]
+dependencies = ["install-llvm-tools", "flip-link", "prepare-build-dir"]
+
+[tasks.uf2-central]
+install_crate = { crate_name = "cargo-hex-to-uf2", binary = "cargo", test_arg = [
+    "hex-to-uf2",
+    "--help",
+] }
+command = "cargo"
+args = [
+    "hex-to-uf2",
+    "--input-path",
+    "build/parix42-rmk-central.hex",
+    "--output-path",
+    "build/parix42-rmk-central.uf2",
+    "--family",
+    "nrf52840",
+]
+dependencies = ["objcopy-central"]
+
+[tasks.uf2-peripheral]
+install_crate = { crate_name = "cargo-hex-to-uf2", binary = "cargo", test_arg = [
+    "hex-to-uf2",
+    "--help",
+] }
+command = "cargo"
+args = [
+    "hex-to-uf2",
+    "--input-path",
+    "build/parix42-rmk-peripheral.hex",
+    "--output-path",
+    "build/parix42-rmk-peripheral.uf2",
+    "--family",
+    "nrf52840",
+]
+dependencies = ["objcopy-peripheral"]
+
+[tasks.objcopy-reset]
+install_crate = { crate_name = "cargo-binutils", binary = "cargo", test_arg = [
+    "objcopy",
+    "--help",
+] }
+command = "cargo"
+args = [
+    "objcopy",
+    "--release",
+    "--bin",
+    "reset",
+    "--",
+    "-O",
+    "ihex",
+    "build/parix42-rmk-reset.hex",
+]
+dependencies = ["install-llvm-tools", "flip-link", "prepare-build-dir"]
+
+[tasks.uf2-reset]
+install_crate = { crate_name = "cargo-hex-to-uf2", binary = "cargo", test_arg = [
+    "hex-to-uf2",
+    "--help",
+] }
+command = "cargo"
+args = [
+    "hex-to-uf2",
+    "--input-path",
+    "build/parix42-rmk-reset.hex",
+    "--output-path",
+    "build/parix42-rmk-reset.uf2",
+    "--family",
+    "nrf52840",
+]
+dependencies = ["objcopy-reset"]
+
+[tasks.uf2]
+dependencies = ["uf2-central", "uf2-peripheral", "uf2-reset"]
+
+# docs/keymap.svg from config/keyboard.toml + config/vial.json. CI runs this
+# after every push and commits the result, so the picture never lags the keymap.
+[tasks.keymap]
+command = "python3"
+args = ["scripts/keymap_docs.py", "--out", "docs/keymap.svg"]

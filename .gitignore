@@ -1,0 +1,13 @@
+target
+
+*.bin
+*.elf
+*.hex
+*.uf2
+
+.DS_Store
+
+.claude/
+build/*.log
+build/*.rs
+*.zip
