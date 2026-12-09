@@ -13,10 +13,9 @@ The code is the [Parix 52](https://github.com/dieselsaurav/parix52)'s firmware (
 What differs from the Parix 52: no key lights (the PCB has none), four rows instead of
 five, three thumb keys a side, and the TPS43 in place of the Cirque pad.
 
-> **Status, 8 December 2026:** the firmware builds, and the keys, screen, Bluetooth and
-> battery code are the Parix 52's, which run on hardware. The **trackpad part has not
-> been tried on a real TPS43 yet**: its wiring, directions and gestures come from the
-> datasheets. See [The trackpad](#the-trackpad) for what to check first.
+> **Status, 9 December 2026:** running on the keyboard. The trackpad was tried on a real
+> TPS43 with the wiring below: pointer, tap, two-finger tap, scroll, the MOUSE layer and
+> waking from sleep all work with the settings as shipped.
 
 - [The keymap](#the-keymap)
 - [Connecting: USB and Bluetooth](#connecting-usb-and-bluetooth)
@@ -109,13 +108,13 @@ header; NRST stays unconnected):
 | 3 GND | 4 (GND) | GND |
 | 1 RDY | 5 (CS) | P0.06 |
 
-**To check on the first real pad**, all in `[[split.peripheral.input_device.iqs5xx]]` in
+**To tune it**, all in `[[split.peripheral.input_device.iqs5xx]]` in
 `config/keyboard.toml`:
 
 - Pointer direction: `proc_swap_xy`, `proc_invert_x`, `proc_invert_y`.
 - Scroll direction and speed: `scroll_invert`, `scroll_divisor` (higher = slower).
 - If the pad is not found at all: the firmware uses the controller's internal pull-ups
-  on SDA and SCL (about 13 kΩ). They should do for wires this short; if not, add a
+  on SDA and SCL (about 13 kΩ). They are enough on the first build; if yours is not, add a
   4.7 kΩ resistor from each line to VCC.
 - Taps and scroll come from the chip's own gesture detection; switch any of them off
   with `tap`, `two_finger_tap`, `scroll`.

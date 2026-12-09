@@ -177,7 +177,8 @@ only after a move of two points, which stops the wobble at its source.
 
 `rmk/src/input_device/iqs5xx.rs`, `rmk-macro/src/codegen/input_device/iqs5xx.rs`,
 `rmk-config/src/lib.rs` (`Iqs5xxConfig`). Added 2026-12-08 for the Parix 42;
-**built but not yet run on a pad**.
+run on a TPS43 on 2026-12-09: pointer, both taps, scroll, mouse layer and
+sleep/wake work.
 
 Upstream's driver reports cursor movement only and leaves the chip's gesture
 detection off. Here:
