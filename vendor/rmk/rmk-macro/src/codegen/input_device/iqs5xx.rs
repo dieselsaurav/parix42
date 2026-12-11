@@ -53,6 +53,12 @@ pub(crate) fn expand_iqs5xx_device(
         let scroll = sensor.scroll;
         let scroll_divisor = sensor.scroll_divisor;
         let scroll_invert = sensor.scroll_invert;
+        let speed = sensor.speed;
+        let drag = sensor.drag;
+        let zoom = sensor.zoom;
+        let zoom_divisor = sensor.zoom_divisor;
+        let press_and_hold = sensor.press_and_hold;
+        let swipes = sensor.swipes;
         let auto_layer = match sensor.auto_layer {
             Some(layer) => quote! { Some(#layer) },
             None => quote! { None },
@@ -65,6 +71,12 @@ pub(crate) fn expand_iqs5xx_device(
                 scroll: #scroll,
                 scroll_divisor: #scroll_divisor,
                 scroll_invert: #scroll_invert,
+                speed: #speed,
+                drag: #drag,
+                zoom: #zoom,
+                zoom_divisor: #zoom_divisor,
+                press_and_hold: #press_and_hold,
+                swipes: #swipes,
             }
         };
 

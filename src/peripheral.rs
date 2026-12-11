@@ -18,6 +18,6 @@ mod keyboard_peripheral {
     /// The module's switched VCC output (P0.13), which feeds the trackpad.
     #[register_processor]
     fn vcc_rail() -> RailProcessor {
-        RailProcessor::new(p.P0_13)
+        RailProcessor::always_on(p.P0_13)
     }
 }

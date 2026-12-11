@@ -1637,10 +1637,43 @@ impl<'a> Keyboard<'a> {
         if event.pressed && (id == 10 || id == 11) {
             crate::display::step_display_brightness(id == 11).await;
         }
-        // PARIX PATCH: User12..User15 are the key-light keys (key_light.rs).
-        if event.pressed {
-            crate::key_light::key_pressed(id).await;
+        // PARIX PATCH (Parix 42, 2026-12-11): the board has no key lights;
+        // User12 / User13 step the pointer slower / faster, on the press,
+        // and User14 is the sniper, for as long as it is held (pointing.rs).
+        // (On the Parix 52 these ids are the key-light keys, key_light.rs.)
+        if event.pressed && (id == 12 || id == 13) {
+            crate::input_device::pointing::step_pointer_speed(id == 13).await;
         }
+        if id == 14 {
+            crate::input_device::pointing::set_sniper(event.pressed);
+        }
+        // ...and User15 is the pointer calibration sweep (2026-12-11): it
+        // sends known movement so that what the host does with it can be
+        // measured (scripts/ptrcal.swift on the Mac). Each step moves right
+        // for 60 reports 9 ms apart -- the pad's own cadence, and long enough
+        // for the host's speed estimate to settle (a first sweep of equal
+        // distance had 4 reports at its fast end, and read low there) --
+        // in reports of a different size, then waits. The script keeps the
+        // pointer on the screen. Nothing else happens meanwhile.
+        if event.pressed && id == 15 {
+            const STEPS: [i16; 20] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80];
+            Timer::after_millis(1500).await;
+            for c in STEPS {
+                for _ in 0..60 {
+                    self.send_report(Report::MouseReport(crate::hid::MouseReport {
+                        buttons: 0,
+                        x: c,
+                        y: 0,
+                        wheel: 0,
+                        pan: 0,
+                    }))
+                    .await;
+                    Timer::after_millis(9).await;
+                }
+                Timer::after_millis(900).await;
+            }
+        }
+
 
         #[cfg(feature = "_ble")]
         {

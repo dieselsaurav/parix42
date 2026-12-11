@@ -222,3 +222,57 @@ rewritten), the per-page erase counter in nrf-mpsl. The whitelist-advertising
 patch (profile stealing between two bonded hosts) is not carried over; the
 keyboard is used with one computer at a time. The storage capacity check and
 the bootloader-jump watchdog guard are gone with the Bootloader key.
+
+## Pointer speed keys, sniper, drag, and the Mac's trackpad curve (Parix 42, 2026-12-11)
+
+`rmk/src/input_device/pointing.rs`, `rmk/src/input_device/iqs5xx.rs`, `rmk/src/keyboard.rs`.
+User12 / User13 step the pointer speed (saved, slot 2), User14 is the sniper while held,
+The pointer's acceleration is the Mac's own trackpad curve, the only one. The pad's
+tap-then-hold drag is a state machine in the IQS5xx driver; the processor holds the button.
+
+`MAC_GAIN` in pointing.rs is generated (the why is in the comment above it). `MEAS` is
+what `scripts/ptrcal.swift` recorded for the User15 sweep, points per report by counts per
+report:
+
+```python
+import math
+def curve(gL, gP, gC, x0, x1):
+    def f(x):
+        if x <= x0: return gL*x + (gP*x)**2 + (gC*x)**3
+        y0 = gL*x0 + (gP*x0)**2 + (gC*x0)**3
+        m0 = gL + 2*gP*gP*x0 + 3*gC**3*x0*x0
+        if x <= x1: return y0 + m0*(x - x0)
+        y1 = y0 + m0*(x1 - x0); a = 2*y1*m0; b = y1*y1 - a*x1
+        return math.sqrt(a*x + b)
+    return f
+T = curve(0.96, 0.83, 0.12, 7.1, 18.0)   # built-in trackpad, HIDAccelCurves index 0.6875
+MEAS = [(0, 0.0),
+        (1, 0.203),
+        (2, 0.407),
+        (3, 0.895),
+        (4, 1.895),
+        (5, 2.898),
+        (6, 3.898),
+        (8, 5.902),
+        (10, 7.902),
+        (12, 9.907),
+        (14, 11.91),
+        (16, 13.91),
+        (20, 17.913),
+        (24, 21.922),
+        (28, 29.23),
+        (32, 39.027),
+        (40, 58.622),
+        (48, 78.215),
+        (56, 97.808),
+        (64, 117.402),
+        (80, 144.2)]
+def inv(y):
+    for (c0, g0), (c1, g1) in zip(MEAS, MEAS[1:]):
+        if y <= g1: return c0 + (c1 - c0)*(y - g0)/(g1 - g0)
+    (c0, g0), (c1, g1) = MEAS[-2], MEAS[-1]
+    return c1 + (y - g1)*(c1 - c0)/(g1 - g0)
+CPI, DT = 818.0, 0.009                   # pad counts/inch, seconds per report
+for k in (40, 55, 70, 85, 100, 125, 150, 175, 200):
+    print([round(inv(96*DT*k/100*T(max(s, 1)/(CPI*DT))) / max(s, 1) * 1024) for s in range(160)])
+```

@@ -122,7 +122,54 @@ where
     settings: Iqs5xxSettings,
     /// Scroll travel not yet turned into a wheel tick, in pad counts.
     scroll_acc: i32,
+    /// PARIX PATCH: where a tap-then-hold drag stands.
+    drag: DragState,
+    /// Sideways scroll travel not yet turned into a pan tick.
+    pan_acc: i32,
+    /// Pinch travel not yet turned into a zoom step.
+    zoom_acc: i32,
+    /// This touch's press-and-hold has been reported.
+    hold_seen: bool,
 }
+
+/// PARIX PATCH (2026-12-11): tap, then touch again and hold = drag, as on a
+/// laptop pad and on ZSA's Navigator trackpad. A tap puts the left button
+/// DOWN and waits `DRAG_WINDOW`: a finger back on the pad within it keeps the
+/// button down for as long as it stays (the drag), and for `DRAG_REGRIP`
+/// after it lifts, so the finger can be lifted and set down again mid-drag.
+/// With no finger back in time the button comes up: an ordinary click, its
+/// release `DRAG_WINDOW` late. A second quick tap instead of a hold is a
+/// double click.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DragState {
+    Idle,
+    /// A tap's button is down; up at this time unless a finger returns.
+    TapWait(Instant),
+    /// The finger is down again: dragging.
+    Dragging,
+    /// The finger lifted mid-drag; the button comes up at this time.
+    Regrip(Instant),
+}
+
+const DRAG_WINDOW: Duration = Duration::from_millis(180);
+const DRAG_REGRIP: Duration = Duration::from_millis(300);
+/// `Axis::Button` values beside the click mask in the low bits (bit 0 left,
+/// bit 1 right: a press and a release): the left button goes down and stays,
+/// and comes up. The pointing processor holds it between the two.
+pub const BUTTON_DRAG_DOWN: i16 = 0x10;
+pub const BUTTON_DRAG_UP: i16 = 0x20;
+/// ...and in the high byte of the same value, one of the IC's other gestures
+/// (2026-12-11: every gesture the IQS5xx detects, §6, is passed on -- the
+/// events' bits are gesture events 0: single tap, press and hold, swipe X-,
+/// X+, Y+, Y-; gesture events 1: two-finger tap, scroll, zoom). What each
+/// does on the host is the pointing processor's business.
+pub const GESTURE_SWIPE_X_NEG: i16 = 1;
+pub const GESTURE_SWIPE_X_POS: i16 = 2;
+pub const GESTURE_SWIPE_Y_POS: i16 = 3;
+pub const GESTURE_SWIPE_Y_NEG: i16 = 4;
+pub const GESTURE_ZOOM_IN: i16 = 5;
+pub const GESTURE_ZOOM_OUT: i16 = 6;
+pub const GESTURE_HOLD: i16 = 7;
 
 /// PARIX PATCH: what the pad does besides moving the cursor. The IC detects
 /// the gestures itself (§6); the driver only switches them on and reads the
@@ -140,6 +187,24 @@ pub struct Iqs5xxSettings {
     pub scroll_divisor: u16,
     /// Turn the wheel the other way.
     pub scroll_invert: bool,
+    /// Tap, then touch again and hold, drags (needs `tap`).
+    pub drag: bool,
+    /// Two fingers moving apart or together: zoom in / out, one step for
+    /// every `zoom_divisor` counts of it.
+    pub zoom: bool,
+    pub zoom_divisor: u16,
+    /// A finger held still: a right click, once, when the IC calls it a hold.
+    pub press_and_hold: bool,
+    /// The IC's four one-finger swipes (a quick straight flick): back,
+    /// forward, Mission Control, App Expose on the host. A flick is also how
+    /// the pointer is thrown across the screen, so these are off unless
+    /// asked for.
+    pub swipes: bool,
+    /// Pointer speed, percent of the pad's full resolution (10..=100): the
+    /// IC is told a coarser resolution, so the same finger travel is fewer
+    /// counts. The scroll divisor is scaled with it, so scrolling keeps its
+    /// feel. (2026-12-11: at full resolution the pointer was too quick.)
+    pub speed: u8,
 }
 
 impl Default for Iqs5xxSettings {
@@ -150,6 +215,12 @@ impl Default for Iqs5xxSettings {
             scroll: false,
             scroll_divisor: 96,
             scroll_invert: false,
+            drag: false,
+            zoom: false,
+            zoom_divisor: 160,
+            press_and_hold: false,
+            swipes: false,
+            speed: 100,
         }
     }
 }
@@ -224,6 +295,10 @@ where
         Self {
             settings,
             scroll_acc: 0,
+            drag: DragState::Idle,
+            pan_acc: 0,
+            zoom_acc: 0,
+            hold_seen: false,
             i2c,
             window_detection: match rdy {
                 None => WindowDetection::Poll {
@@ -268,6 +343,10 @@ where
         // is (channels - 1) * 256.
         let x_resolution = u16::from(channels[0].saturating_sub(1)) * 256;
         let y_resolution = u16::from(channels[1].saturating_sub(1)) * 256;
+        // PARIX PATCH: pointer speed, as a share of that resolution.
+        let pct = u32::from(self.settings.speed.clamp(10, 100));
+        let x_resolution = (u32::from(x_resolution) * pct / 100) as u16;
+        let y_resolution = (u32::from(y_resolution) * pct / 100) as u16;
 
         let (system_config_0, system_config_1, i2c_timeout_ms, active_interval_ms) = match &mut self.window_detection {
             WindowDetection::Rdy(_) => (0b01100100, 0b00001111, 30, 9),
@@ -309,8 +388,14 @@ where
             0x06, 0xB7, // Single-/Multi-finger Gestures at 0x06B7/0x06B8; §8.10.21-§8.10.22
             // PARIX PATCH: single-finger bit 0 = single tap; multi-finger
             // bit 0 = two-finger tap, bit 1 = scroll (§8.10.21-§8.10.22).
-            self.settings.tap as u8,
-            self.settings.two_finger_tap as u8 | (self.settings.scroll as u8) << 1,
+            // ...bit 1 = press and hold, bits 2..5 = the four swipes; multi-
+            // finger bit 2 = zoom.
+            self.settings.tap as u8
+                | (self.settings.press_and_hold as u8) << 1
+                | if self.settings.swipes { 0b11_1100 } else { 0 },
+            self.settings.two_finger_tap as u8
+                | (self.settings.scroll as u8) << 1
+                | (self.settings.zoom as u8) << 2,
         ];
 
         // X/Y Resolution at 0x066E..0x0671 (2 bytes each); §5.4.
@@ -373,6 +458,43 @@ where
             Operation::Read(&mut data),
             Operation::Write(&END_SESSION[..]),
         ];
+        // PARIX PATCH: the pad runs in event mode -- RDY rises only when
+        // something happens on it -- so a drag's deadlines cannot wait for
+        // the next report. With one pending, RDY is raced against it: the
+        // tap's button comes up when no finger followed, the drag ends when
+        // the finger stayed off, and a drag with the finger resting still
+        // says so twice a second (the pointing processor lets the button go
+        // if the pad falls silent).
+        let deadline = match self.drag {
+            DragState::TapWait(at) | DragState::Regrip(at) => Some(at),
+            DragState::Dragging => Some(Instant::now() + Duration::from_millis(500)),
+            DragState::Idle => None,
+        };
+        if let (WindowDetection::Rdy(rdy), Some(at)) = (&mut self.window_detection, deadline)
+            && let embassy_futures::select::Either::Second(()) =
+                embassy_futures::select::select(rdy.wait_for_high(), Timer::at(at)).await
+        {
+            let button = match self.drag {
+                DragState::Dragging => 0,
+                _ => {
+                    self.drag = DragState::Idle;
+                    BUTTON_DRAG_UP
+                }
+            };
+            let rel = |axis, value| AxisEvent {
+                typ: crate::event::AxisValType::Rel,
+                axis,
+                value,
+            };
+            return Ok(PointingEvent {
+                device_id: self.pointing_device_id,
+                axes: [
+                    rel(crate::event::Axis::X, 0),
+                    rel(crate::event::Axis::Y, 0),
+                    rel(crate::event::Axis::Button, button),
+                ],
+            });
+        }
         match self.window_detection {
             WindowDetection::Rdy(ref mut rdy) => {
                 rdy.wait_for_high().await.expect("pin wait failure");
@@ -439,6 +561,92 @@ where
         } else {
             0
         };
+        // PARIX PATCH: tap-then-hold drag (see `DragState`). Whatever it
+        // decides goes out as one button event, this cycle's movement with it.
+        let click = if self.settings.tap && self.settings.drag {
+            let now = Instant::now();
+            let tapped = gesture_events_0 & 0b1 != 0;
+            let finger = number_of_fingers >= 1;
+            match self.drag {
+                DragState::Idle if tapped => {
+                    self.drag = DragState::TapWait(now + DRAG_WINDOW);
+                    BUTTON_DRAG_DOWN
+                }
+                DragState::Idle => click,
+                DragState::TapWait(_) if tapped => {
+                    // a second tap before the first one's button came up:
+                    // that one up, this one a click of its own
+                    self.drag = DragState::Idle;
+                    BUTTON_DRAG_UP | 1
+                }
+                DragState::TapWait(_) if finger => {
+                    self.drag = DragState::Dragging;
+                    0
+                }
+                DragState::TapWait(until) if now >= until => {
+                    self.drag = DragState::Idle;
+                    BUTTON_DRAG_UP | (click & 2)
+                }
+                DragState::TapWait(_) => click & 2,
+                DragState::Dragging if tapped => {
+                    // the touch after the tap was itself a tap: a double click
+                    self.drag = DragState::Idle;
+                    BUTTON_DRAG_UP | 1
+                }
+                DragState::Dragging if !finger => {
+                    self.drag = DragState::Regrip(now + DRAG_REGRIP);
+                    0
+                }
+                DragState::Dragging => 0,
+                DragState::Regrip(_) if finger => {
+                    self.drag = DragState::Dragging;
+                    0
+                }
+                DragState::Regrip(until) if now >= until => {
+                    self.drag = DragState::Idle;
+                    BUTTON_DRAG_UP
+                }
+                DragState::Regrip(_) => 0,
+            }
+        } else {
+            click
+        };
+        // PARIX PATCH: the IC's other gestures, one a report, in the value's
+        // high byte: a swipe, a step of zoom, or a hold.
+        if number_of_fingers == 0 {
+            self.hold_seen = false;
+            self.zoom_acc = 0;
+        }
+        let zooming = self.settings.zoom && gesture_events_1 & 0b100 != 0;
+        let gesture = if self.settings.swipes && gesture_events_0 & 0b00_0100 != 0 {
+            GESTURE_SWIPE_X_NEG
+        } else if self.settings.swipes && gesture_events_0 & 0b00_1000 != 0 {
+            GESTURE_SWIPE_X_POS
+        } else if self.settings.swipes && gesture_events_0 & 0b01_0000 != 0 {
+            GESTURE_SWIPE_Y_POS
+        } else if self.settings.swipes && gesture_events_0 & 0b10_0000 != 0 {
+            GESTURE_SWIPE_Y_NEG
+        } else if self.settings.press_and_hold && gesture_events_0 & 0b10 != 0 && !self.hold_seen {
+            self.hold_seen = true;
+            GESTURE_HOLD
+        } else if zooming {
+            // while the IC reports a zoom, relative X is how far the fingers
+            // moved apart (+) or together (-), as QMK's driver reads it
+            let divisor = i32::from(self.settings.zoom_divisor.max(1));
+            self.zoom_acc += i32::from(dx);
+            if self.zoom_acc >= divisor {
+                self.zoom_acc -= divisor;
+                GESTURE_ZOOM_IN
+            } else if self.zoom_acc <= -divisor {
+                self.zoom_acc += divisor;
+                GESTURE_ZOOM_OUT
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        let click = click | gesture << 8;
         if click != 0 {
             let zero = |axis| AxisEvent {
                 typ: crate::event::AxisValType::Rel,
@@ -462,20 +670,46 @@ where
         // cursor movement (as QMK's driver reads it). It is carried on the Z
         // axis, which the pointing processor sends as a wheel report. Finger
         // up = content down, as on a laptop pad, unless inverted.
-        let (dx, dy, wheel) = if self.settings.scroll && gesture_events_1 & 0b10 != 0 {
-            let divisor = i32::from(self.settings.scroll_divisor.max(1));
+        let mut pan = 0i16;
+        let (dx, dy, wheel) = if zooming {
+            // (a pinch moves nothing)
+            (0, 0, 0)
+        } else if self.settings.scroll && gesture_events_1 & 0b10 != 0 {
+            // (the divisor is in full-resolution counts: scaled with the speed)
+            let divisor = (i32::from(self.settings.scroll_divisor.max(1))
+                * i32::from(self.settings.speed.clamp(10, 100))
+                / 100)
+                .max(1);
             self.scroll_acc += i32::from(dy);
             let ticks = self.scroll_acc / divisor;
             self.scroll_acc -= ticks * divisor;
             let ticks = ticks.clamp(-127, 127) as i16;
+            // ...and relative X the sideways travel: a pan, on the H axis.
+            // The content goes the way the fingers do on both axes (X the
+            // other way round from Y in HID's signs), and `scroll_invert`
+            // turns both.
+            self.pan_acc += i32::from(dx);
+            let pans = self.pan_acc / divisor;
+            self.pan_acc -= pans * divisor;
+            let pans = -(pans.clamp(-127, 127) as i16);
+            pan = if self.settings.scroll_invert { -pans } else { pans };
             (0, 0, if self.settings.scroll_invert { -ticks } else { ticks })
         } else {
             if number_of_fingers == 0 {
                 self.scroll_acc = 0;
+                self.pan_acc = 0;
             }
+            // PARIX PATCH (2026-12-11): no finger, no movement. The relative
+            // XY bytes were passed on whatever the finger count; anything
+            // left in them with the pad untouched kept the pointing
+            // processor's auto layer alive ("stuck in mouse layer"), since
+            // that is refreshed by any non-zero motion. QMK's driver reads
+            // them only with exactly one finger down, as this now does.
             // More than one finger and no scroll: a two-finger tap being
-            // made, or a pinch. Not cursor movement.
-            if number_of_fingers > 1 && (self.settings.scroll || self.settings.two_finger_tap) {
+            // made, or a pinch. Not cursor movement either.
+            if number_of_fingers == 0
+                || (number_of_fingers > 1 && (self.settings.scroll || self.settings.two_finger_tap))
+            {
                 (0, 0, 0)
             } else {
                 (dx, dy, 0)
@@ -484,10 +718,11 @@ where
         Ok(PointingEvent {
             device_id: self.pointing_device_id,
             axes: [
+                // (a scroll has no X of its own: its pan rides in that place)
                 AxisEvent {
                     typ: crate::event::AxisValType::Rel,
-                    axis: crate::event::Axis::X,
-                    value: dx,
+                    axis: if pan != 0 { crate::event::Axis::H } else { crate::event::Axis::X },
+                    value: if pan != 0 { pan } else { dx },
                 },
                 AxisEvent {
                     typ: crate::event::AxisValType::Rel,

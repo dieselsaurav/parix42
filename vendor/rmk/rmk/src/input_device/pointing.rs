@@ -18,6 +18,294 @@ use crate::keymap::KeyMap;
 
 pub const ALL_POINTING_DEVICES: u8 = 255;
 
+// PARIX PATCH (2026-12-11): pointer speed from the keyboard, and a sniper
+// key. Both act here, on the central, after the device's own axis settings
+// and before the pointing mode: the pad's counts are scaled by a percentage
+// the "pointer slower" / "pointer faster" keys (User12 / User13) step
+// through and that is kept across power-offs; while the sniper key (User14)
+// is held the result is divided again, for fine work. Fractions of a count
+// are carried over, so slow movement is not lost.
+const POINTER_SPEEDS: [u16; 9] = [40, 55, 70, 85, 100, 125, 150, 175, 200];
+const POINTER_SPEED_DEFAULT: u8 = 4; // 100 %
+/// The user-data slot the speed is kept in (0 = screen brightness, 1 = key light).
+const POINTER_SLOT: u8 = 2;
+static POINTER_LEVEL: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(POINTER_SPEED_DEFAULT);
+static POINTER_LOADED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static SNIPER_HELD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static SPEED_ACC_X: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+static SPEED_ACC_Y: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+
+// PARIX PATCH (2026-12-11): a pad's tap-then-hold drag. The device says when
+// the left button goes down and comes up (`Axis::Button` 0x10 / 0x20, beside
+// the click mask in its low bits); between the two it is held in every mouse
+// report made here. If the device falls silent mid-drag (the half switched
+// off, the link lost) the button is let go after `DRAG_SILENCE_MS`.
+const BUTTON_DRAG_DOWN: u8 = 0x10;
+const BUTTON_DRAG_UP: u8 = 0x20;
+
+// PARIX PATCH (2026-12-11): a pad's other gestures, in the high byte of the
+// same value (the IQS5xx driver's GESTURE_*): what each does on a Mac.
+//   swipe left / right   forward / back in a browser or the Finder: Cmd+] / Cmd+[
+//   swipe up / down      Mission Control / App Expose: Ctrl+Up / Ctrl+Down
+//   zoom in / out        Cmd+= / Cmd+-
+//   hold                 a right click
+// "Left" is the pad's own X-: the processor's invert_x / invert_y / swap_xy,
+// which say how the pad is mounted for the pointer, turn the swipes with it.
+const HID_MINUS: u8 = 0x2D;
+const HID_EQUAL: u8 = 0x2E;
+const HID_LBRACKET: u8 = 0x2F;
+const HID_RBRACKET: u8 = 0x30;
+const HID_DOWN: u8 = 0x51;
+const HID_UP: u8 = 0x52;
+const MOD_LCTRL: u8 = 0x01;
+const MOD_LGUI: u8 = 0x08;
+
+/// A key with a modifier, pressed and let go.
+async fn tap_combo(modifier: u8, key: u8) {
+    for (modifier, key) in [(modifier, key), (0, 0)] {
+        send_hid_report(Report::KeyboardReport(KeyboardReport {
+            modifier,
+            reserved: 0,
+            leds: 0,
+            keycodes: [key, 0, 0, 0, 0, 0],
+        }))
+        .await;
+        Timer::after_millis(10).await;
+    }
+}
+const DRAG_SILENCE_MS: u32 = 1500;
+static DRAG_HELD: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static DRAG_LAST_MS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+// PARIX PATCH (2026-12-11): the pointer moves as it does under the Mac's own
+// trackpad. Kumar: "can we make as close to the mac?"; of a first version
+// with a second curve and a key to switch, "no dont do that jugglery just
+// implement the mac"; and of having to switch macOS's mouse acceleration
+// off for it, "i dont want to touch the accelartion, can you find a soln".
+//
+// The keyboard reaches the Mac as a mouse, and macOS accelerates every mouse
+// with its own curve M. What is wanted is the trackpad's curve T. So the
+// counts sent are the ones macOS's M turns into T's result: for a finger
+// speed x, the mouse speed M^-1(k T(x)), k being the speed keys' factor --
+// T scaled BEFORE the inversion, so the keys change the speed and not the
+// shape. At 100 % the pointer does what the built-in pad would.
+//
+// T is read off his MacBook (macOS 26.7.1): the built-in trackpad's
+// `HIDAccelCurves` in the I/O registry, the entry for his tracking speed
+// (`HIDPointerAcceleration` 45056 = 0.6875): gains 0.96 / 0.83 / 0.12,
+// tangent speeds 7.1 and 18.0, in IOHIDFamily's parametric acceleration,
+// speeds in inches a second:
+//     f(x) = gl x + (gp x)^2 + (gc x)^3          up to the first tangent speed
+//          = the tangent line from there          up to the second
+//          = sqrt(a x + b), tangent to that line  beyond
+// (the formula IS from memory of that source; the numbers it gives are
+// sensible -- 92 points per inch of slow finger travel -- but it has not
+// been checked against the source line by line.)
+//
+// M is MEASURED, on that Mac, over USB, with this keyboard: the sweep on
+// User15 (keyboard.rs) sends reports of 1..80 counts every 9 ms and
+// scripts/ptrcal.swift records how far the pointer goes. A first version
+// took M to be the generic HID mouse's parametric curve from
+// IOHIDEventDriver's plist (0.96 / 1.06 / 0.18): macOS does not use that
+// for this keyboard -- it accelerates far less through the middle -- and the
+// table took off acceleration that was never there: "the 100% seem slow",
+// "i cannot see the accelration working". Measured, 60 reports at each
+// size, points per report by counts per report: 1: 0.20, 2: 0.41, 3: 0.90,
+// 4: 1.90, 6: 3.90, 8: 5.90, 12: 9.91, 16: 13.91, 24: 21.92 -- one point
+// more per count from 4 up, no acceleration at all there -- then 28: 29.2,
+// 32: 39.0, 40: 58.6, 48: 78.2, 64: 117.4, 80: 144.2. (An earlier sweep with
+// 4 to 10 reports at each size read the same: macOS has no run-up.)
+// Between the measured sizes it is taken as straight.
+//
+// Tabulated: the gain x 1024 on one report's travel, by speed step and by
+// that travel in counts, for THIS pad as the driver sets it (818 counts per
+// inch: the TPS43 at `speed = 70`; a report every 9 ms). Change the pad's
+// resolution, either tracking speed in macOS, the Mac, or go from USB to
+// Bluetooth (macOS judges a mouse's speed by when its reports arrive), and
+// it wants measuring again; the Python that makes the table is in
+// vendor/rmk/PATCH.md.
+const MAC_GAIN: [[u16; 160]; 9] = [
+    [
+        249, 249, 272, 294, 316, 338, 349, 330, 318, 310, 306, 292, 280, 271, 263, 258,
+        253, 250, 247, 246, 244, 244, 244, 244, 245, 246, 247, 248, 250, 252, 254, 256,
+        259, 261, 264, 267, 270, 273, 276, 279, 282, 285, 289, 292, 296, 299, 303, 306,
+        310, 314, 318, 322, 325, 329, 333, 336, 340, 343, 346, 349, 352, 355, 358, 361,
+        363, 366, 368, 369, 368, 367, 366, 364, 363, 362, 361, 360, 360, 359, 358, 357,
+        356, 355, 353, 352, 350, 348, 347, 345, 344, 342, 341, 340, 338, 337, 336, 334,
+        333, 332, 331, 330, 329, 327, 326, 325, 324, 323, 322, 321, 320, 319, 318, 317,
+        316, 316, 315, 314, 313, 312, 311, 311, 310, 309, 308, 307, 307, 306, 305, 305,
+        304, 303, 303, 302, 301, 301, 300, 299, 299, 298, 297, 297, 296, 295, 295, 294,
+        293, 293, 292, 291, 291, 290, 289, 289, 288, 287, 287, 286, 285, 285, 284, 283,
+    ],
+    [
+        343, 343, 374, 404, 434, 432, 405, 390, 381, 359, 341, 328, 318, 310, 304, 300,
+        298, 296, 295, 295, 296, 297, 298, 300, 303, 305, 308, 312, 315, 319, 323, 327,
+        331, 335, 339, 344, 348, 353, 358, 363, 368, 373, 378, 383, 388, 394, 399, 404,
+        410, 415, 421, 426, 432, 437, 443, 447, 446, 446, 445, 444, 443, 443, 442, 441,
+        440, 440, 438, 436, 434, 432, 430, 428, 426, 424, 423, 421, 419, 418, 416, 415,
+        413, 412, 410, 409, 408, 406, 405, 404, 403, 402, 400, 399, 398, 397, 396, 395,
+        394, 393, 392, 391, 390, 389, 388, 387, 386, 386, 385, 384, 383, 382, 382, 381,
+        380, 379, 379, 378, 377, 376, 376, 375, 375, 374, 373, 373, 372, 371, 371, 370,
+        370, 369, 369, 368, 367, 367, 366, 366, 365, 365, 364, 364, 363, 362, 362, 361,
+        360, 360, 359, 359, 358, 357, 357, 356, 355, 355, 354, 353, 353, 352, 351, 351,
+    ],
+    [
+        437, 437, 475, 513, 529, 485, 461, 444, 413, 391, 375, 364, 355, 349, 345, 343,
+        342, 342, 343, 345, 347, 350, 353, 357, 361, 365, 370, 375, 380, 385, 391, 396,
+        402, 408, 414, 421, 427, 434, 440, 447, 453, 460, 467, 474, 481, 488, 495, 502,
+        509, 510, 509, 509, 509, 509, 508, 508, 508, 507, 505, 503, 501, 499, 497, 495,
+        493, 491, 489, 488, 486, 485, 483, 482, 480, 479, 477, 476, 475, 473, 472, 471,
+        470, 469, 468, 467, 466, 464, 463, 463, 462, 461, 460, 459, 458, 457, 456, 455,
+        455, 454, 453, 452, 452, 451, 450, 449, 449, 448, 447, 447, 446, 445, 445, 444,
+        444, 443, 442, 442, 441, 441, 440, 440, 439, 439, 438, 438, 437, 437, 436, 436,
+        435, 435, 435, 434, 434, 433, 433, 432, 432, 431, 431, 430, 430, 429, 429, 428,
+        428, 427, 426, 426, 425, 425, 424, 423, 423, 422, 421, 421, 420, 420, 420, 421,
+    ],
+    [
+        530, 530, 577, 623, 578, 538, 515, 473, 444, 424, 410, 399, 393, 388, 386, 386,
+        386, 388, 391, 394, 398, 403, 408, 413, 419, 425, 431, 438, 445, 452, 459, 467,
+        474, 482, 490, 498, 506, 514, 522, 531, 539, 547, 556, 565, 567, 566, 565, 565,
+        565, 565, 566, 565, 563, 561, 559, 557, 556, 554, 552, 551, 549, 548, 546, 545,
+        543, 542, 541, 540, 538, 537, 536, 535, 534, 533, 532, 531, 530, 529, 528, 527,
+        527, 526, 525, 524, 523, 523, 522, 521, 520, 520, 519, 518, 518, 517, 516, 516,
+        515, 515, 514, 514, 513, 512, 512, 511, 511, 510, 510, 509, 509, 509, 508, 508,
+        507, 507, 506, 506, 506, 505, 505, 504, 504, 504, 503, 503, 503, 502, 502, 502,
+        501, 501, 501, 500, 501, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 512,
+        513, 514, 514, 515, 515, 516, 516, 517, 517, 518, 518, 518, 519, 519, 519, 519,
+    ],
+    [
+        624, 624, 678, 704, 627, 591, 542, 502, 475, 456, 444, 435, 430, 428, 427, 428,
+        431, 434, 438, 443, 449, 456, 462, 469, 477, 485, 493, 501, 510, 519, 528, 537,
+        546, 555, 565, 575, 585, 594, 604, 614, 620, 619, 618, 617, 617, 617, 618, 616,
+        614, 612, 610, 608, 606, 605, 604, 603, 602, 601, 600, 599, 598, 597, 596, 595,
+        594, 593, 592, 592, 591, 590, 589, 589, 588, 587, 587, 586, 585, 585, 584, 584,
+        583, 583, 582, 582, 581, 581, 580, 580, 579, 579, 578, 578, 578, 577, 577, 576,
+        576, 576, 575, 575, 575, 574, 574, 574, 573, 573, 573, 572, 572, 572, 571, 571,
+        571, 571, 570, 570, 572, 574, 576, 577, 579, 581, 583, 584, 586, 588, 589, 591,
+        592, 594, 595, 597, 598, 600, 601, 602, 604, 605, 606, 607, 608, 609, 610, 610,
+        611, 612, 613, 613, 614, 614, 615, 615, 616, 616, 616, 617, 617, 617, 618, 618,
+    ],
+    [
+        780, 780, 847, 780, 709, 646, 588, 551, 526, 510, 501, 495, 493, 493, 496, 499,
+        505, 511, 518, 526, 535, 544, 553, 563, 574, 584, 595, 607, 618, 630, 641, 654,
+        666, 678, 690, 703, 701, 699, 698, 698, 698, 699, 695, 692, 689, 687, 685, 683,
+        682, 681, 680, 679, 679, 679, 679, 679, 679, 679, 679, 678, 678, 678, 678, 678,
+        678, 678, 678, 678, 678, 678, 678, 678, 678, 678, 678, 678, 678, 678, 678, 678,
+        678, 678, 677, 677, 677, 677, 677, 677, 677, 677, 677, 677, 677, 677, 677, 677,
+        677, 678, 681, 684, 687, 690, 693, 696, 699, 701, 704, 707, 709, 712, 714, 717,
+        719, 722, 724, 726, 728, 731, 733, 735, 737, 739, 741, 743, 745, 747, 749, 751,
+        753, 754, 756, 758, 760, 761, 763, 765, 766, 767, 769, 770, 771, 772, 773, 774,
+        775, 776, 776, 777, 778, 778, 779, 779, 780, 780, 781, 781, 781, 782, 782, 782,
+    ],
+    [
+        936, 936, 1016, 856, 779, 689, 634, 599, 578, 565, 558, 555, 556, 559, 564, 571,
+        579, 588, 598, 609, 620, 632, 644, 657, 670, 684, 698, 712, 726, 741, 755, 770,
+        777, 775, 774, 773, 773, 773, 769, 765, 761, 758, 756, 754, 752, 751, 750, 750,
+        749, 749, 750, 751, 751, 753, 754, 755, 756, 757, 758, 758, 759, 760, 761, 762,
+        762, 763, 764, 765, 765, 766, 767, 767, 768, 768, 769, 769, 770, 770, 771, 771,
+        772, 772, 773, 773, 774, 776, 780, 785, 790, 794, 798, 803, 807, 811, 815, 819,
+        822, 826, 830, 833, 837, 840, 844, 847, 850, 853, 857, 860, 863, 866, 869, 871,
+        874, 877, 880, 882, 885, 887, 890, 892, 895, 897, 900, 902, 904, 906, 909, 911,
+        913, 915, 917, 919, 921, 923, 925, 927, 928, 930, 931, 933, 934, 935, 936, 938,
+        939, 939, 940, 941, 942, 942, 943, 944, 944, 945, 945, 945, 946, 946, 946, 946,
+    ],
+    [
+        1091, 1091, 1091, 933, 820, 732, 679, 648, 629, 619, 615, 615, 618, 624, 632, 642,
+        653, 665, 677, 691, 705, 720, 735, 751, 767, 784, 800, 817, 834, 850, 847, 844,
+        843, 842, 842, 837, 832, 828, 825, 822, 819, 818, 816, 816, 815, 815, 815, 816,
+        817, 818, 820, 822, 824, 826, 828, 831, 833, 835, 837, 838, 840, 842, 844, 845,
+        847, 848, 850, 851, 852, 854, 855, 856, 858, 859, 860, 861, 862, 869, 875, 882,
+        888, 894, 900, 906, 912, 917, 923, 928, 933, 938, 943, 948, 952, 957, 962, 966,
+        970, 975, 979, 983, 987, 991, 995, 998, 1002, 1006, 1009, 1013, 1016, 1019, 1023, 1026,
+        1029, 1032, 1035, 1038, 1041, 1044, 1047, 1050, 1053, 1055, 1058, 1061, 1063, 1066, 1068, 1071,
+        1073, 1076, 1078, 1080, 1083, 1085, 1087, 1089, 1091, 1093, 1094, 1096, 1097, 1099, 1100, 1101,
+        1102, 1103, 1104, 1105, 1106, 1107, 1107, 1108, 1108, 1109, 1109, 1110, 1110, 1110, 1110, 1111,
+    ],
+    [
+        1246, 1246, 1162, 1009, 860, 774, 725, 696, 680, 673, 672, 675, 681, 690, 701, 713,
+        727, 741, 757, 773, 791, 808, 826, 845, 864, 883, 903, 917, 913, 911, 909, 908,
+        905, 899, 894, 889, 886, 883, 881, 879, 878, 877, 877, 877, 878, 879, 881, 883,
+        885, 887, 890, 893, 897, 900, 903, 907, 910, 913, 915, 918, 921, 924, 926, 929,
+        931, 933, 935, 938, 940, 942, 947, 956, 965, 973, 981, 989, 997, 1005, 1012, 1019,
+        1026, 1033, 1040, 1046, 1052, 1059, 1065, 1071, 1076, 1082, 1088, 1093, 1098, 1103, 1108, 1113,
+        1118, 1123, 1128, 1132, 1137, 1141, 1145, 1150, 1154, 1158, 1162, 1166, 1169, 1173, 1177, 1181,
+        1184, 1188, 1191, 1194, 1198, 1201, 1204, 1207, 1210, 1213, 1216, 1219, 1222, 1225, 1228, 1231,
+        1233, 1236, 1239, 1241, 1244, 1246, 1249, 1251, 1253, 1255, 1257, 1259, 1260, 1262, 1263, 1265,
+        1266, 1267, 1268, 1269, 1270, 1271, 1271, 1272, 1273, 1273, 1273, 1274, 1274, 1274, 1275, 1275,
+    ],
+];
+/// Integer square root (floor).
+fn isqrt(v: u32) -> u32 {
+    if v < 2 {
+        return v;
+    }
+    let mut x = v;
+    let mut y = (x + 1) / 2;
+    while y < x {
+        x = y;
+        y = (x + v / x) / 2;
+    }
+    x
+}
+
+
+/// One step slower (`faster == false`) or faster, stopping at either end,
+/// and remembered. The pointer speed keys call this.
+pub(crate) async fn step_pointer_speed(faster: bool) {
+    use core::sync::atomic::Ordering::Relaxed;
+    let old = POINTER_LEVEL.load(Relaxed).min(POINTER_SPEEDS.len() as u8 - 1);
+    let new = if faster {
+        (old + 1).min(POINTER_SPEEDS.len() as u8 - 1)
+    } else {
+        old.saturating_sub(1)
+    };
+    if new == old {
+        return;
+    }
+    POINTER_LEVEL.store(new, Relaxed);
+    #[cfg(feature = "storage")]
+    crate::storage::store_user_data(POINTER_SLOT, &[new]).await.ok();
+}
+
+/// The pointer speed chosen with the speed keys, in percent (for a status
+/// screen).
+pub fn pointer_speed_percent() -> u16 {
+    let level = POINTER_LEVEL.load(core::sync::atomic::Ordering::Relaxed);
+    POINTER_SPEEDS[(level as usize).min(POINTER_SPEEDS.len() - 1)]
+}
+
+/// The sniper key is held (for a status screen).
+pub fn sniper_held() -> bool {
+    SNIPER_HELD.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// The sniper key went down or came up.
+pub(crate) fn set_sniper(held: bool) {
+    SNIPER_HELD.store(held, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Scale one event's X and Y by the chosen speed (and the sniper), carrying
+/// the remainders.
+fn scale_pointer(x: i16, y: i16) -> (i16, i16) {
+    use core::sync::atomic::Ordering::Relaxed;
+    let level = POINTER_LEVEL.load(Relaxed).min(POINTER_SPEEDS.len() as u8 - 1);
+    let sniper = SNIPER_HELD.load(Relaxed);
+    // The Mac's curve: gain x 1024 by this report's travel. Under the
+    // sniper, a third of its slowest gain, whatever the finger's speed.
+    let travel = isqrt((i32::from(x) * i32::from(x) + i32::from(y) * i32::from(y)) as u32) as usize;
+    let row = &MAC_GAIN[level as usize];
+    let gain = if sniper { i32::from(row[1]) / 3 } else { i32::from(row[travel.min(row.len() - 1)]) };
+    // (the speed step is in the table: the row)
+    let (num, den) = (gain, 1024);
+    let one = |acc: &core::sync::atomic::AtomicI32, v: i16| {
+        let total = acc.load(Relaxed) + i32::from(v) * num;
+        let out = total / den;
+        acc.store(total - out * den, Relaxed);
+        out.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
+    };
+    (one(&SPEED_ACC_X, x), one(&SPEED_ACC_Y, y))
+}
+
 /// Motion data from the sensor
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MotionData {
@@ -612,6 +900,41 @@ impl<'a> PointingProcessor<'a> {
     /// pressed on it and still held is safe: releases resolve against the
     /// layer the press was made on.
     async fn poll(&mut self) {
+        // PARIX PATCH: the speed the keys last left, read once. The store
+        // answers only after its task has started: a read that times out is
+        // tried again on the next poll.
+        #[cfg(feature = "storage")]
+        if !POINTER_LOADED.load(core::sync::atomic::Ordering::Relaxed) {
+            if let Ok(stored) = embassy_time::with_timeout(
+                Duration::from_millis(250),
+                crate::storage::read_user_data(POINTER_SLOT),
+            )
+            .await
+            {
+                if let Some(level) = stored.as_ref().and_then(|data| data.first()) {
+                    POINTER_LEVEL.store(
+                        (*level).min(POINTER_SPEEDS.len() as u8 - 1),
+                        core::sync::atomic::Ordering::Relaxed,
+                    );
+                }
+                POINTER_LOADED.store(true, core::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        // a drag whose device has gone quiet: let the button go
+        if DRAG_HELD.load(core::sync::atomic::Ordering::Relaxed)
+            && (Instant::now().as_millis() as u32)
+                .wrapping_sub(DRAG_LAST_MS.load(core::sync::atomic::Ordering::Relaxed))
+                > DRAG_SILENCE_MS
+        {
+            DRAG_HELD.store(false, core::sync::atomic::Ordering::Relaxed);
+            try_send_hid_report(Report::MouseReport(MouseReport {
+                buttons: self.keymap.mouse_buttons(),
+                x: 0,
+                y: 0,
+                wheel: 0,
+                pan: 0,
+            }));
+        }
         if let (Some(layer), Some(until)) = (self.config.auto_layer, self.auto_layer_until)
             && Instant::now() >= until
         {
@@ -637,19 +960,63 @@ impl<'a> PointingProcessor<'a> {
         // events: on a pointing device, moving the ball is the activity.
         #[cfg(feature = "_ble")]
         report_activity();
+        DRAG_LAST_MS.store(Instant::now().as_millis() as u32, core::sync::atomic::Ordering::Relaxed);
 
         let mut x = 0i16;
         let mut y = 0i16;
         let mut z = 0i16;
         let mut click = 0u8;
+        let mut gesture = 0u8;
+        let mut pan = 0i16;
 
         for axis_event in event.axes.iter() {
             match axis_event.axis {
                 Axis::X => x = axis_event.value,
                 Axis::Y => y = axis_event.value,
                 Axis::Z => z = axis_event.value,
-                Axis::Button => click = axis_event.value as u8,
+                Axis::H => pan = axis_event.value,
+                Axis::Button => {
+                    click = axis_event.value as u8;
+                    gesture = (axis_event.value >> 8) as u8;
+                }
                 _ => {}
+            }
+        }
+
+        // PARIX PATCH: a gesture the pad detected itself (see HID_* above).
+        if gesture != 0 {
+            self.touch_auto_layer();
+            // the pad's X-, X+, Y+, Y- as left, right, down, up -- then
+            // turned the way the pointer's axes are
+            let (mut dx, mut dy) = match gesture {
+                1 => (-1, 0),
+                2 => (1, 0),
+                3 => (0, 1),
+                4 => (0, -1),
+                _ => (0, 0),
+            };
+            if self.config.invert_x {
+                dx = -dx;
+            }
+            if self.config.invert_y {
+                dy = -dy;
+            }
+            if self.config.swap_xy {
+                (dx, dy) = (dy, dx);
+            }
+            match (gesture, dx, dy) {
+                (1..=4, -1, _) => tap_combo(MOD_LGUI, HID_RBRACKET).await,
+                (1..=4, 1, _) => tap_combo(MOD_LGUI, HID_LBRACKET).await,
+                (1..=4, _, -1) => tap_combo(MOD_LCTRL, HID_UP).await,
+                (1..=4, _, 1) => tap_combo(MOD_LCTRL, HID_DOWN).await,
+                (5, ..) => tap_combo(MOD_LGUI, HID_EQUAL).await,
+                (6, ..) => tap_combo(MOD_LGUI, HID_MINUS).await,
+                // a hold: a right click, by the tap's own path below
+                (7, ..) => click |= 2,
+                _ => {}
+            }
+            if click == 0 {
+                return;
             }
         }
 
@@ -668,25 +1035,44 @@ impl<'a> PointingProcessor<'a> {
                     pan: 0,
                 })
             };
-            send_hid_report(report(held | click)).await;
-            Timer::after(Duration::from_millis(20)).await;
-            send_hid_report(report(held)).await;
+            // PARIX PATCH: a drag's button coming up, going down; then any
+            // tap, with whatever is still held.
+            if click & BUTTON_DRAG_UP != 0 {
+                DRAG_HELD.store(false, core::sync::atomic::Ordering::Relaxed);
+                send_hid_report(report(held)).await;
+            }
+            if click & BUTTON_DRAG_DOWN != 0 {
+                DRAG_HELD.store(true, core::sync::atomic::Ordering::Relaxed);
+                send_hid_report(report(held | 1)).await;
+            }
+            let tap = click & 0x0F;
+            if tap != 0 {
+                let drag = u8::from(DRAG_HELD.load(core::sync::atomic::Ordering::Relaxed));
+                if click & BUTTON_DRAG_UP != 0 {
+                    // the host needs to see the button up before it goes down again
+                    Timer::after(Duration::from_millis(20)).await;
+                }
+                send_hid_report(report(held | drag | tap)).await;
+                Timer::after(Duration::from_millis(20)).await;
+                send_hid_report(report(held | drag)).await;
+            }
             return;
         }
 
-        if x != 0 || y != 0 || z != 0 {
+        if x != 0 || y != 0 || z != 0 || pan != 0 {
             self.touch_auto_layer();
         }
 
         // Z is a wheel the device computed itself (a trackpad's scroll ring).
         // It goes straight out as a wheel report, untouched by the modes.
-        if z != 0 {
+        // (...and H a pan it computed, the same way.)
+        if z != 0 || pan != 0 {
             try_send_hid_report(Report::MouseReport(MouseReport {
                 buttons: 0,
                 x: 0,
                 y: 0,
                 wheel: z,
-                pan: 0,
+                pan,
             }));
         }
         if x == 0 && y == 0 {
@@ -707,7 +1093,15 @@ impl<'a> PointingProcessor<'a> {
             (x, y) = (y, x);
         }
 
-        let buttons = self.keymap.mouse_buttons();
+        // PARIX PATCH: the speed keys' percentage, and the sniper.
+        let (x, y) = scale_pointer(x, y);
+        if x == 0 && y == 0 {
+            return;
+        }
+
+        // (a drag's left button rides in every report while it is held)
+        let buttons =
+            self.keymap.mouse_buttons() | u8::from(DRAG_HELD.load(core::sync::atomic::Ordering::Relaxed));
         match self.current_mode {
             PointingMode::Cursor(_) | PointingMode::Scroll(_) | PointingMode::Sniper(_) => {
                 // modes that generate mouse reports

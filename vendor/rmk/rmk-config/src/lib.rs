@@ -1507,6 +1507,24 @@ pub struct Iqs5xxConfig {
     /// PARIX PATCH: turn the wheel the other way.
     #[serde(default)]
     pub scroll_invert: bool,
+    /// PARIX PATCH: tap, then touch again and hold, drags (needs `tap`).
+    #[serde(default)]
+    pub drag: bool,
+    /// PARIX PATCH: a pinch zooms, one step per `zoom_divisor` counts.
+    #[serde(default)]
+    pub zoom: bool,
+    #[serde(default = "default_iqs5xx_zoom_divisor")]
+    pub zoom_divisor: u16,
+    /// PARIX PATCH: a finger held still is a right click.
+    #[serde(default)]
+    pub press_and_hold: bool,
+    /// PARIX PATCH: the IC's four one-finger swipes act on the host.
+    #[serde(default)]
+    pub swipes: bool,
+    /// PARIX PATCH: pointer speed, percent of the pad's full resolution
+    /// (10..=100). Scrolling is not changed by it.
+    #[serde(default = "default_iqs5xx_speed")]
+    pub speed: u8,
     /// PARIX PATCH: layer held while the pad is in use (as on the Pinnacle).
     pub auto_layer: Option<u8>,
     /// PARIX PATCH: how long after the last motion the layer is held.
@@ -1516,6 +1534,14 @@ pub struct Iqs5xxConfig {
 
 const fn default_iqs5xx_scroll_divisor() -> u16 {
     96
+}
+
+const fn default_iqs5xx_speed() -> u8 {
+    100
+}
+
+const fn default_iqs5xx_zoom_divisor() -> u16 {
+    160
 }
 
 /// I²C bus configuration for the IQS5xx. Distinct from the generic `I2cConfig`

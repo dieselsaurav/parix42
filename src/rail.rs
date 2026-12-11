@@ -20,13 +20,30 @@ pub struct RailProcessor {
     /// P0.13, high = the module's VCC output is on.
     rail: Output<'static>,
     sleeping: bool,
+    /// Leave the output on while the keyboard sleeps.
+    keep_on: bool,
 }
 
 impl RailProcessor {
+    #[allow(dead_code)] // (nor the right half's this one)
     pub fn new(rail: Peri<'static, impl GpioPin>) -> Self {
         Self {
             rail: Output::new(rail, Level::High, OutputDrive::Standard),
             sleeping: false,
+            keep_on: false,
+        }
+    }
+
+    /// As `new`, but the output stays on through sleep: the right half's,
+    /// so that a touch on the trackpad wakes the keyboard (11 Dec 2026). The
+    /// pad's chip drops into its own low-power mode when it is not touched,
+    /// and reports nothing until it is; that draw, unmeasured here, is what
+    /// this costs the right half's cell during sleep.
+    #[allow(dead_code)] // (the left half's build does not use it)
+    pub fn always_on(rail: Peri<'static, impl GpioPin>) -> Self {
+        Self {
+            keep_on: true,
+            ..Self::new(rail)
         }
     }
 
@@ -37,7 +54,7 @@ impl RailProcessor {
             return;
         }
         self.sleeping = event.0;
-        if self.sleeping {
+        if self.sleeping && !self.keep_on {
             self.rail.set_low();
         } else {
             self.rail.set_high();

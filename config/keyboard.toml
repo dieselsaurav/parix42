@@ -196,12 +196,14 @@ No F10 F1 F2   F3    Pause          No No     No    No   No   No
 # home row, scroll below, and the same three buttons on both sets of thumbs,
 # middle / left / right click: the left set is what the free hand reaches
 # while the right hand is on the pad, the right set serves keyboard mousing
-# from Tab.
+# from Tab. Left hand, top row: pointer slower / faster (User12 / User13,
+# saved); inner home key: sniper, the pointer at a quarter speed while held
+# (User14).
 [[keymap.layer]]
 name = "MOUSE"
 keys = """
-No No   No   No    No     No     No             No             No           No              No No
-No LGui LAlt LCtrl LShift No     MouseLeft      MouseDown      MouseUp      MouseRight      No No
+No No   User12 User13 No  No     No             No             No           No              No No
+No LGui LAlt LCtrl LShift User14 MouseLeft      MouseDown      MouseUp      MouseRight      No No
 No No   No   No    No     No     MouseWheelLeft MouseWheelDown MouseWheelUp MouseWheelRight No No
             MouseBtn3 MouseBtn1 MouseBtn2       MouseBtn3      MouseBtn1    MouseBtn2
 """
@@ -348,14 +350,36 @@ auto_layer_timeout_ms = 650
 # moving up or down = wheel. The chip detects all three itself.
 tap = true
 two_finger_tap = true
+# Tap, then touch again within 0.18 s and hold: drag. Lift and set down again
+# within 0.3 s to carry on; it ends when the finger stays off. (A tap's
+# release comes 0.18 s late because of it.)
+drag = true
 scroll = true
 # Pad counts of travel per wheel tick; the pad has about 48 counts per mm,
 # so 96 is a tick every 2 mm. Higher = slower.
 scroll_divisor = 96
 scroll_invert = false
+# The pad's other gestures (every one the chip detects is supported):
+#   two fingers sideways   pans (horizontal scroll), with `scroll`
+#   pinch                  zooms: Cmd+= / Cmd+- once per `zoom_divisor` counts
+#                          of finger travel (about 33 counts to the mm)
+#   finger held still      a right click (`press_and_hold`). OFF: a finger
+#                          resting on the pad would click on its own
+#   one-finger flick       `swipes`: left / right = forward / back (Cmd+] /
+#                          Cmd+[), up / down = Mission Control / App Expose
+#                          (Ctrl+Up / Ctrl+Down). OFF: a flick is also how the
+#                          pointer is thrown across the screen, and the chip
+#                          cannot tell the two apart
+zoom = true
+zoom_divisor = 160
+press_and_hold = false
+swipes = false
+# Pointer speed, percent of the pad's full resolution (10-100). 100 was too
+# quick (11 Dec 2026); lower = slower. Scrolling is not affected.
+speed = 70
 proc_swap_xy = false
-proc_invert_x = false
-proc_invert_y = false
+proc_invert_x = true
+proc_invert_y = true
 
 [split.peripheral.input_device.iqs5xx.i2c]
 instance = "TWISPI0"

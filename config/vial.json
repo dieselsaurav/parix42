@@ -69,24 +69,24 @@
             "shortName": "OLED\n+"
         },
         {
-            "name": "USER12",
-            "title": "Unused",
-            "shortName": "User\n12"
+            "name": "PTR_SLOW",
+            "title": "Pointer slower",
+            "shortName": "Ptr\n-"
         },
         {
-            "name": "USER13",
-            "title": "Unused",
-            "shortName": "User\n13"
+            "name": "PTR_FAST",
+            "title": "Pointer faster",
+            "shortName": "Ptr\n+"
         },
         {
-            "name": "USER14",
-            "title": "Unused",
-            "shortName": "User\n14"
+            "name": "SNIPER",
+            "title": "Precise pointer while held",
+            "shortName": "Snipe"
         },
         {
-            "name": "USER15",
-            "title": "Unused",
-            "shortName": "User\n15"
+            "name": "PTR_CAL",
+            "title": "Pointer calibration sweep (with scripts/ptrcal.swift)",
+            "shortName": "Ptr\ncal"
         }
     ],
     "layouts": {

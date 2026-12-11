@@ -13,13 +13,17 @@ The code is the [Parix 52](https://github.com/dieselsaurav/parix52)'s firmware (
 What differs from the Parix 52: no key lights (the PCB has none), four rows instead of
 five, three thumb keys a side, and the TPS43 in place of the Cirque pad.
 
-> **Status, 9 December 2026:** running on the keyboard. The trackpad was tried on a real
-> TPS43 with the wiring below: pointer, tap, two-finger tap, scroll, the MOUSE layer and
-> waking from sleep all work with the settings as shipped.
+> **Status, 11 December 2026:** running on the keyboard. Tried on a real TPS43: pointer,
+> tap, two-finger tap, vertical scroll, tap-then-hold drag, the MOUSE layer, the speed keys
+> and sniper, the speed on the screen, and waking by touching the pad. **Built but not yet
+> tried:** sideways scroll, pinch to zoom, and the two gestures that ship switched off
+> (press-and-hold, swipes). The pointer's feel is tuned to one MacBook over USB; see
+> [Pointer feel](#pointer-feel).
 
 - [The keymap](#the-keymap)
 - [Connecting: USB and Bluetooth](#connecting-usb-and-bluetooth)
 - [The trackpad](#the-trackpad)
+  - [Pointer feel](#pointer-feel)
 - [The screen and sleep](#the-screen-and-sleep)
 - [Changing the keymap with Vial](#changing-the-keymap-with-vial)
 - [Updating the firmware](#updating-the-firmware)
@@ -87,37 +91,85 @@ forget "Parix 42" on the computer and pair again.
 The right half carries an Azoteq TPS43 (43 × 40 mm, IQS572 chip) wired to the display
 header in place of a display.
 
-- **Pointer:** touch and move.
-- **Click:** tap with one finger for a left click, with two fingers for a right click.
-- **Scroll:** move two fingers up or down.
+| Do this | And this happens |
+|---|---|
+| Touch and move | The pointer moves |
+| Tap with one finger | Left click |
+| Tap, then touch again straight away and hold | Drag. Lift and set down again within 0.3 s to carry on; stay off to drop |
+| Tap with two fingers | Right click |
+| Move two fingers up, down or sideways | Scroll |
+| Pinch two fingers apart or together | Zoom in or out (Cmd and +, Cmd and −) |
+| Touch the pad while the keyboard sleeps | It wakes |
+
 - **Buttons under the other hand:** moving the pointer switches the keyboard to the MOUSE
-  layer for about two-thirds of a second after the last movement. While it is on, the
-  three **left** thumb keys are middle, left and right click (Esc, Space, Tab), so the
-  hand that is not on the pad can click and drag. You can also hold Tab to reach the
-  same layer.
-- The pad is switched off while the keyboard sleeps: press any key first, then use it.
+  layer until about two-thirds of a second after the movement stops. While it is on, the
+  three **left** thumb keys are middle, left and right click (Esc, Space, Tab). Hold Tab
+  to stay on that layer.
+- **Pointer speed:** on the MOUSE layer, the **W** key makes the pointer slower and **E**
+  faster, nine steps from 40% to 200%. The setting is kept when the keyboard is switched
+  off. The screen shows it (`PTR 100%`) while the MOUSE layer is on.
+- **Sniper:** hold **G** on the MOUSE layer and the pointer crawls, for fine work.
+- A tap's click is released 0.18 s late, because the keyboard waits to see whether a drag
+  follows. `drag = false` removes both the drag and the wait.
 
-**Wiring** (five wires from the pad's 6-pin connector J1 to the right half's display
-header; NRST stays unconnected):
+Two more gestures are built in and switched off, because each also fires by accident in
+ordinary use. Switch them on in `config/keyboard.toml`:
 
-| TPS43 J1 | Header pad | nice!nano |
+| Setting | Gesture | Does | Why it is off |
+|---|---|---|---|
+| `press_and_hold` | A finger held still | Right click | A finger resting on the pad clicks on its own |
+| `swipes` | A quick one-finger flick | Left / right: forward / back. Up / down: Mission Control / App Exposé | A flick is also how the pointer is thrown across the screen |
+
+### Pointer feel
+
+The pointer is made to move as it does under a MacBook's own trackpad, without changing
+any setting on the Mac. macOS treats the keyboard as a mouse and applies its mouse
+acceleration to it; the firmware sends the movement that this turns into the trackpad's
+response. Both halves of that were taken from one Mac:
+
+- the trackpad's curve, read from that Mac's hardware registry;
+- what macOS does with this keyboard's movement, **measured**: the firmware sends bursts of
+  known size and `scripts/ptrcal.swift` records how far the pointer goes.
+
+So it is tuned to that Mac, over USB, at the Mouse and Trackpad tracking speeds it had.
+On another Mac, over Bluetooth, or after changing either tracking speed, it will be close
+but not matched. To measure again: put the "Ptr cal" key on a layer with Vial, run
+`swift scripts/ptrcal.swift`, press the key, and keep your hands off every pointing device
+for half a minute; then put the numbers into the script in `vendor/rmk/PATCH.md` and
+rebuild. The speed keys change the speed without changing the feel.
+
+### Wiring
+
+Five wires from the pad's six solder pads (or its connector J1) to the right half's
+display header; NRST stays unconnected:
+
+| TPS43 | Header pad | nice!nano |
 |---|---|---|
 | 6 SDA | 1 (MOSI) | P0.17 |
 | 5 SCL | 2 (SCK) | P0.20 |
-| 4 VDDHI | 3 (VCC) | 3.3 V, switched |
+| 4 VDDHI | 3 (VCC) | 3.3 V |
 | 3 GND | 4 (GND) | GND |
 | 1 RDY | 5 (CS) | P0.06 |
 
-**To tune it**, all in `[[split.peripheral.input_device.iqs5xx]]` in
-`config/keyboard.toml`:
+### Tuning
 
-- Pointer direction: `proc_swap_xy`, `proc_invert_x`, `proc_invert_y`.
+All in `[[split.peripheral.input_device.iqs5xx]]` in `config/keyboard.toml`:
+
+- Pointer direction: `proc_swap_xy`, `proc_invert_x`, `proc_invert_y`. These follow how
+  the pad is mounted; the swipes turn with them.
+- Pointer speed at the pad: `speed` (percent of the chip's full resolution). The pointer
+  feel above is tabulated for 70; change it and the table needs making again.
 - Scroll direction and speed: `scroll_invert`, `scroll_divisor` (higher = slower).
+- Zoom: `zoom`, `zoom_divisor` (higher = more finger travel per step).
+- Each gesture has its own switch: `tap`, `two_finger_tap`, `scroll`, `drag`, `zoom`,
+  `press_and_hold`, `swipes`.
 - If the pad is not found at all: the firmware uses the controller's internal pull-ups
   on SDA and SCL (about 13 kΩ). They are enough on the first build; if yours is not, add a
   4.7 kΩ resistor from each line to VCC.
-- Taps and scroll come from the chip's own gesture detection; switch any of them off
-  with `tap`, `two_finger_tap`, `scroll`.
+
+Which half to flash after a change: the pointer's direction, speed keys and feel are
+applied by the **left** half; the pad's own settings (`speed`, the gestures, scroll) by
+the **right**.
 
 ## The screen and sleep
 
@@ -129,15 +181,16 @@ The left half has a small screen:
 |---|---|
 | Top left | The layer in use |
 | Top right | The links to your computer: `USB` when one is plugged in, and `BT` with the profile number (1–4). **The one in the filled box is where your typing is going.** `BT2` alone = connected; `BT2..` = paired, looking for its computer; `BT2?` = nothing paired on this profile, open for pairing. Esc + N chooses between the two. If the one you chose cannot be used (Bluetooth chosen but its computer is not connected), typing stays on the other and your choice is shown as an **outline**; it takes over as soon as it connects |
-| Bottom left | The modifiers held right now, as their Mac symbols (⌘ ⌥ ⌃ ⇧), and a boxed **A** while Caps Lock is on |
+| Bottom left | The modifiers held right now, as their Mac symbols (⌘ ⌥ ⌃ ⇧), and a boxed **A** while Caps Lock is on. On the MOUSE layer with no modifier held: the pointer's speed (`PTR 100%`), or `SNIPE` while the sniper key is held |
 | Bottom right | Both batteries, left then right, with a bar under each. A bolt replaces the letter while that half is plugged in and charging; `--` means the right half is not linked |
 
 The screen runs at its dimmest setting. To change it, set `OLED_BRIGHTNESS` (0 dimmest to 4
 brightest) in `src/status.rs` and reflash the left half; pairings are kept.
 
-After **ten minutes** without a key or a pointer move the keyboard sleeps: the supply to
-the screen and the trackpad is switched off. **Press any key on either half to wake it.**
-The trackpad cannot wake a sleeping keyboard, because it has no power then.
+After **ten minutes** without a key or a pointer move the keyboard sleeps and the screen
+is switched off. **Press any key on either half, or touch the trackpad, to wake it.** The
+trackpad stays powered through sleep so that it can; its chip idles in a low-power mode,
+which costs the right half's cell a little standby time (not measured).
 
 Each half takes a 3.7 V lithium-polymer cell, switched by the slide switch on the board
 and charged through that half's USB port. The percentage on the screen is an estimate

@@ -6,6 +6,9 @@
 
 /// Selecting this layer blanks the OLED (MEDIA-layer TG(7)).
 pub const DISPLAY_OFF_LAYER: u8 = 7;
+/// The MOUSE layer: the status screen shows the pointer's speed while it is on.
+#[allow(dead_code)] // (the left half's binary only)
+pub const MOUSE_LAYER: u8 = 6;
 
 /// Layer names — array index = layer number.  Used by `src/status.rs` (central
 /// binary only); peripheral binary only needs `DISPLAY_OFF_LAYER`.

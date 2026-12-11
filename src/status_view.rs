@@ -14,7 +14,9 @@
 //!                 paired. The one in the filled box is where typing goes;
 //!                 an outline marks the one chosen with the toggle when
 //!                 it cannot be used.
-//!   bottom-left   the modifiers held now, as their Mac symbols in home-row
+//!   bottom-left   on the MOUSE layer with no modifier held: the pointer's
+//!                 speed (`PTR 125%`), `SNIPE` while the sniper key is held;
+//!                 otherwise the modifiers held now, as their Mac symbols in home-row
 //!                 order (Cmd Opt Ctrl Shift), and a boxed A for Caps Lock
 //!   bottom-right  both batteries, left then right, each with a bar under it;
 //!                 a bolt in place of the letter while that half is on USB
@@ -74,6 +76,11 @@ pub struct View<'a> {
     pub ctrl: bool,
     pub shift: bool,
     pub caps: bool,
+    /// The pointer's speed in percent, shown bottom-left while the MOUSE
+    /// layer is on and no modifier is held; `None` elsewhere.
+    pub pointer: Option<u16>,
+    /// The sniper key is held: `SNIPE` in place of the speed.
+    pub sniper: bool,
 }
 
 const ON: BinaryColor = BinaryColor::On;
@@ -227,6 +234,26 @@ pub fn draw<D: DrawTarget<Color = BinaryColor>>(d: &mut D, v: &View) {
     tag(d, bt_x, bt.as_str(), style(v.active == Active::Bluetooth, v.prefer_bluetooth));
     if v.usb {
         tag(d, bt_x - 7 - 18, "USB", style(v.active == Active::Usb, !v.prefer_bluetooth));
+    }
+
+    // Bottom-left on the MOUSE layer, with no modifier held: the pointer's
+    // speed as the speed keys left it, or SNIPE while the sniper is held.
+    if let Some(pct) = v.pointer
+        && !(v.cmd || v.opt || v.ctrl || v.shift)
+    {
+        let mut text: String<10> = String::new();
+        let _ = if v.sniper { write!(text, "SNIPE") } else { write!(text, "PTR {}%", pct) };
+        small
+            .render_aligned(
+                text.as_str(),
+                Point::new(0, 19),
+                VerticalPosition::Top,
+                HorizontalAlignment::Left,
+                on,
+                d,
+            )
+            .ok();
+        // (Caps Lock's box is to the right of it and still drawn below)
     }
 
     // Bottom-left: held modifiers in home-row order, then Caps Lock.

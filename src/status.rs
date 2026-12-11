@@ -104,6 +104,9 @@ impl DisplayRenderer<BinaryColor> for StatusRenderer {
                 ctrl: m.left_ctrl() || m.right_ctrl(),
                 shift: m.left_shift() || m.right_shift(),
                 caps: ctx.caps_lock,
+                pointer: (ctx.layer == crate::layer_names::MOUSE_LAYER)
+                    .then(rmk::input_device::pointing::pointer_speed_percent),
+                sniper: rmk::input_device::pointing::sniper_held(),
             },
         );
     }
