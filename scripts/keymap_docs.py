@@ -6,9 +6,10 @@ keymap_docs.py - draw the Parix 42 keymap from config/keyboard.toml.
                                    [--vial config/vial.json]
                                    [--out docs/keymap.svg]
 
-The physical key positions come from config/vial.json (the same KLE layout
-Vial shows), the layers and combos from keyboard.toml, so the drawing can
-never disagree with the firmware. Rendering is done by keymap-drawer
+The physical key positions come from config/layout.json (the keys where they
+are on the PCB; config/vial.json's grid if that file is missing), the layers
+and combos from keyboard.toml, so the drawing can never disagree with the
+firmware. Rendering is done by keymap-drawer
 (`pip install keymap-drawer==0.23.0`), which must be on PATH as `keymap`.
 """
 
@@ -262,11 +263,22 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--toml", default="config/keyboard.toml")
     ap.add_argument("--vial", default="config/vial.json")
+    ap.add_argument("--layout", default="config/layout.json",
+                    help="the keys' real positions; without it, the Vial layout's")
     ap.add_argument("--out", default="docs/keymap.svg")
     a = ap.parse_args()
 
     layers, combos, order = load(Path(a.toml))
-    info = physical_layout(Path(a.vial), order)
+    # The keys where they really are -- column stagger, the thumb keys' fan
+    # and the long innermost one -- from the PCB (config/layout.json); the
+    # Vial layout is a tidied grid and did not look like the keyboard.
+    if Path(a.layout).exists():
+        info = json.loads(Path(a.layout).read_text())
+        info.pop("_comment", None)
+        if len(info["layouts"]["LAYOUT"]["layout"]) != KEYS:
+            sys.exit(f"{a.layout}: not {KEYS} keys")
+    else:
+        info = physical_layout(Path(a.vial), order)
     with tempfile.TemporaryDirectory() as tmp:
         info_path = os.path.join(tmp, "info.json")
         Path(info_path).write_text(json.dumps(info))

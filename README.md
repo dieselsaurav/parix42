@@ -282,7 +282,8 @@ Where things are:
 | Path | What |
 |---|---|
 | `config/keyboard.toml` | The keymap and the whole hardware description: pins, layers, combos, tap-hold timing, Bluetooth, trackpad, storage. Read at compile time. Changing it wipes the keyboard's stored settings at the next start. |
-| `config/vial.json` | The layout as Vial draws it; also the source of the key positions in `docs/keymap.svg` |
+| `config/vial.json` | The layout as Vial draws it |
+| `config/layout.json` | The keys where they are on the PCB (positions and angles from its KiCad file); `docs/keymap.svg` is drawn on it |
 | `src/central.rs`, `src/peripheral.rs` | The two binaries, one per half |
 | `src/rail.rs` | Switches the supply to the screen and the trackpad off while the keyboard sleeps |
 | `src/status.rs`, `src/status_view.rs` | The left half's screen |
