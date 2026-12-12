@@ -55,6 +55,8 @@ KEYCODE_DISPLAY: dict[str, str] = {
     "User0": "BT 1", "User1": "BT 2", "User2": "BT 3", "User3": "BT 4",
     "User4": "BT next", "User5": "BT prev", "User6": "BT clear", "User7": "USB/BT",
     "User10": "OLED -", "User11": "OLED +",
+    # the pointer's speed keys and sniper (vendor/rmk: pointing.rs)
+    "User12": "Ptr slow", "User13": "Ptr fast", "User14": "Sniper", "User15": "Ptr cal",
     "LGui": "Cmd", "RGui": "Cmd", "LAlt": "Opt", "RAlt": "Opt",
     "LCtrl": "Ctrl", "RCtrl": "Ctrl", "LShift": "Shift", "RShift": "Shift",
     "No": "", "_______": "",
@@ -100,7 +102,9 @@ def labels(token: str, layer_names: list[str]) -> tuple[str, str | None]:
     m = re.fullmatch(r"TG\(\s*(\d+)\s*\)", token)
     if m:
         n = int(m[1])
-        return f"{layer_names[n] if n < len(layer_names) else n} on/off", None
+        name = layer_names[n] if n < len(layer_names) else str(n)
+        # (the DISPOFF layer does nothing but blank the screen)
+        return ("Screen on/off" if name == "DISPOFF" else f"{name} on/off"), None
     m = re.fullmatch(r"WM\(\s*(\w+)\s*,\s*(.+?)\s*\)", token)
     if m:
         mods = [s.strip() for s in m[2].split("|")]
@@ -175,18 +179,71 @@ def yaml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
+# How the drawing looks (keymap-drawer's draw_config). Two layers side by
+# side; the combos in small diagrams of their own under the layers, not on
+# top of the BASE layer's keys, where they hid the hold labels. Light only:
+# `dark_mode: auto` follows the reader's system, not the page it is shown on,
+# and came out as dark keys on GitHub's white page.
+DRAW_CONFIG = """
+draw_config:
+  n_columns: 2
+  separate_combo_diagrams: true
+  combo_diagrams_scale: 3
+  append_colon_to_layer_header: false
+  dark_mode: false
+  key_w: 62
+  key_h: 56
+  split_gap: 36
+  outer_pad_w: 24
+  outer_pad_h: 44
+  shrink_wide_legends: 6
+  footer_text: "Small text: when held. Orange: the key held to reach the layer. Dashed: unused."
+  svg_extra_style: |
+    svg.keymap { font-family: ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    text.label { font-size: 17px; font-weight: 600; letter-spacing: 0.04em; }
+    text.hold { font-size: 10.5px; font-weight: 600; fill: #57606a; }
+    rect.off { fill: none; stroke: #c9d1d9; stroke-dasharray: 3 3; }
+    rect.held { fill: #fff1e5; stroke: #d4691e; stroke-width: 1.6; }
+    text.held { fill: #9a4a12; font-weight: 700; }
+    text.trans { fill: #8c959f; }
+    text.footer { font-size: 10px; fill: #57606a; }
+"""
+
+
+def key_spec(token: str, tap: str, hold: str | None) -> str:
+    """One key as keymap-drawer YAML: a transparent key is a triangle, an
+    unused one a dashed outline, the rest their labels."""
+    if token == "_______":
+        return '{t: "\u25bd", type: trans}'
+    if token == "No":
+        return '{t: "", type: "off"}'
+    if hold is None:
+        return yaml_str(tap)
+    return f"{{t: {yaml_str(tap)}, h: {yaml_str(hold)}}}"
+
+
 def build_yaml(layers: list[dict], combos: list[dict], info_json: str) -> str:
     lines = ["layout:", f"  qmk_info_json: {yaml_str(info_json)}",
              "  layout_name: LAYOUT", "", "layers:"]
-    for layer in layers:
-        lines.append(f"  {layer['name']}:")
-        for tap, hold in layer["keys"]:
-            if hold is None:
-                lines.append(f"    - {yaml_str(tap)}")
-            else:
-                lines.append(f"    - {{t: {yaml_str(tap)}, h: {yaml_str(hold)}}}")
-        lines.append("")
     base = layers[0]["tokens"]
+    # which BASE key is held to reach each layer: LT(n, key) at that position
+    holder: dict[int, list[int]] = {}
+    for i, tok in enumerate(base):
+        m = re.fullmatch(r"LT\(\s*(\d+)\s*,.*\)", tok)
+        if m:
+            holder.setdefault(int(m[1]), []).append(i)
+    skipped = []
+    for n, layer in enumerate(layers):
+        if n and all(t == "_______" for t in layer["tokens"]):
+            skipped.append(layer["name"])       # nothing to show (DISPOFF)
+            continue
+        lines.append(f"  {layer['name']}:")
+        for i, (tok, (tap, hold)) in enumerate(zip(layer["tokens"], layer["keys"])):
+            if n and i in holder.get(n, ()) and tok in ("_______", "No"):
+                lines.append(f"    - {{t: {yaml_str(layers[0]['keys'][i][0])}, type: held}}")
+            else:
+                lines.append(f"    - {key_spec(tok, tap, hold)}")
+        lines.append("")
     names = [l["name"] for l in layers]
     drawn = []
     for combo in combos:
@@ -216,7 +273,9 @@ def main() -> None:
         yaml_path = os.path.join(tmp, "keymap.yaml")
         Path(yaml_path).write_text(build_yaml(layers, combos, info_path))
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(["keymap", "draw", "-o", a.out, yaml_path],
+        cfg_path = os.path.join(tmp, "config.yaml")
+        Path(cfg_path).write_text(DRAW_CONFIG)
+        r = subprocess.run(["keymap", "-c", cfg_path, "draw", "-o", a.out, yaml_path],
                            capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"keymap draw failed:\n{r.stderr}")
