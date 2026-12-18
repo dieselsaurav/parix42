@@ -28,13 +28,14 @@ Firmware for the **Parix 42**, a 42-key wireless split keyboard with a trackpad.
 
 ## Status
 
-As of 11 December 2026 the firmware runs on the keyboard.
+As of 18 December 2026 the firmware runs on the keyboard, with the right half as the
+brain (see [Connecting](#connecting-usb-and-bluetooth)).
 
 | | |
 |---|---|
-| **Tried on the hardware** | Typing, Bluetooth and USB, the screen; on the trackpad: pointer, tap, two-finger tap, vertical scroll, sideways scroll, pinch to zoom, the MOUSE layer, speed keys, sniper, waking by touch |
+| **Tried on the hardware** | Typing from both halves, Bluetooth and USB, the screen; on the trackpad: pointer, tap, two-finger tap, vertical scroll, sideways scroll, pinch to zoom, the MOUSE layer, speed keys, sniper, waking by touch |
 | **Built, not yet confirmed** | Hold-then-move drag, recovery from a stuck touch, what the left screen shows of the right half, Vial over Bluetooth, swipes |
-| **Measured** | Over Bluetooth to a Mac the pointer's reports arrive every 15 ms; with the right half as the brain about 2 in 100 arrive late (it was 10 in 100). USB is quicker: every 9 ms |
+| **Measured** | Over Bluetooth to a Mac, 15 seconds of steady movement: reports every 15 ms, 20 of 1,638 arriving late (20 ms or more), the worst 46 ms. With the left half as the brain it was 92 of 1,546 and 74 ms |
 | **Tuned to one setup** | The pointer's feel matches one MacBook over USB; see [Pointer feel](#pointer-feel) |
 
 ## Quick start
@@ -45,7 +46,8 @@ As of 11 December 2026 the firmware runs on the keyboard.
 3. Plug the **right** half into the computer (it is the half that talks to the computer,
    because it carries the trackpad), or pair "Parix 42" over Bluetooth.
 
-The right half finds the left by itself.
+The halves find each other by themselves. Switch both on; the left half's screen shows
+`--` for the right battery until they are linked.
 
 ## The keymap
 
@@ -235,20 +237,24 @@ line to VCC.
 
 All of these are in `[[split.central.input_device.iqs5xx]]` in `config/keyboard.toml`.
 
-| To change | Setting | Flash |
-|---|---|---|
-| Pointer direction, to suit how the pad is mounted (the swipes turn with it) | `proc_swap_xy`, `proc_invert_x`, `proc_invert_y` | Left |
-| Pointer speed at the pad, percent of the chip's resolution | `speed` | Right |
-| Scroll direction and speed (higher divisor = slower) | `scroll_invert`, `scroll_divisor` | Right |
-| Zoom (higher divisor = more finger travel per step) | `zoom`, `zoom_divisor` | Right |
-| Each gesture on or off | `tap`, `two_finger_tap`, `scroll`, `drag`, `zoom`, `press_and_hold`, `swipes` | Right |
+| To change | Setting |
+|---|---|
+| Pointer direction, to suit how the pad is mounted (the swipes turn with it) | `proc_swap_xy`, `proc_invert_x`, `proc_invert_y` |
+| Pointer speed at the pad, percent of the chip's resolution | `speed` |
+| Scroll direction and speed (higher divisor = slower) | `scroll_invert`, `scroll_divisor` |
+| Zoom (higher divisor = more finger travel per step) | `zoom`, `zoom_divisor` |
+| Each gesture on or off | `tap`, `two_finger_tap`, `scroll`, `drag`, `zoom`, `press_and_hold`, `swipes` |
+
+After changing any of them, rebuild and flash the **right** half only. (Changing this file
+also clears the right half's stored settings; see [Memory wipe](#memory-wipe).)
 
 The pointer feel is tabulated for `speed = 70`. Change it and the table needs making
 again.
 
 ## The screen and sleep
 
-The left half has a small screen:
+The left half has a small screen. The right half is the one that knows most of what it
+shows (the layer, the links, its own battery, the pointer's speed) and sends it across.
 
 ![The left half's screen in four states](docs/oled.png)
 
@@ -257,11 +263,11 @@ The left half has a small screen:
 | **Top left** | The layer in use |
 | **Top right** | The links to the computer; see below |
 | **Bottom left** | The modifiers held right now, as their Mac symbols (⌘ ⌥ ⌃ ⇧), and a boxed **A** while Caps Lock is on. On the MOUSE layer with no modifier held: the pointer's speed (`PTR 100%`), or `SNIPE` while the sniper key is held |
-| **Bottom right** | Both batteries, left then right, with a bar under each. A bolt replaces the letter while that half is plugged in and charging; `--` means the right half is not linked |
+| **Bottom right** | Both batteries, left then right, with a bar under each. A bolt replaces the letter while that half is plugged in and charging; `--` means the right half is not linked, or has not yet reported its level |
 
 ### The links, top right
 
-`USB` appears when a computer is plugged in, and `BT` with the profile number (1–4).
+`USB` appears when a computer is plugged into the right half, and `BT` with the profile number (1–4).
 **The one in the filled box is where your typing is going.**
 
 | Shown | Means |
@@ -275,7 +281,8 @@ The left half has a small screen:
 
 The screen starts at its dimmest setting, and Esc + O / P steps it. To change where it
 starts, set `OLED_BRIGHTNESS` (0 dimmest to 4 brightest) in `src/status.rs` and reflash
-the left half; pairings are kept.
+the left half; pairings are kept. The level set with the keys is remembered on the right
+half and sent to the screen each time the halves link.
 
 ### Sleep
 
@@ -301,7 +308,8 @@ The keymap can be edited live, with no reflashing, in [Vial](https://get.vial.to
    pick the Bluetooth entry and fail: disconnect it in the computer's Bluetooth menu
    first, or choose the other "Parix 42" in Vial's device list.
 2. Open Vial. When it asks you to unlock, **hold both left thumb keys** (Space and Tab,
-   the two inner ones) until it continues.
+   the two inner ones) until it continues. The left half must be switched on and linked
+   for this.
 3. Change keys, layers, combos. Every change is saved on the keyboard at once.
 
 The pointer keys are in Vial's custom keys: "Ptr -", "Ptr +", "Snipe" and "Ptr cal".
@@ -334,6 +342,20 @@ had already restarted.
 
 Update both halves from the same release; they must match.
 
+### Coming from a build older than 18 December 2026
+
+The halves changed roles then (the right half became the brain). Each half still holds
+the memory of its old role, so once:
+
+1. Flash `parix42-rmk-reset.uf2` on the left half, wait for the slow blue blink, then
+   flash `parix42-rmk-left.uf2`.
+2. The same on the right half with `parix42-rmk-right.uf2`.
+3. Forget "Parix 42" on your computers and pair again. Move the USB cable to the right
+   half. Keymap changes made in Vial are gone.
+
+(The older files were called `central` and `peripheral`, and went on the left and right
+half in that order.)
+
 ### Coming from another firmware
 
 From ZMK, or the Corne RMK build on the same boards: flash `parix42-rmk-reset.uf2` on
@@ -353,7 +375,7 @@ each half first, then the normal firmware, and forget the old keyboard on your c
 | The computer shows "Parix 42" but typing does nothing, or it keeps connecting and disconnecting | The computer still holds an old pairing. Forget the device in the Bluetooth settings and pair again |
 | Keys from one half don't type | The halves have lost each other. Switch both off at the slide switch, wait a few seconds, switch the right on first, then the left |
 | A half won't take a firmware file, or the `NICENANO` drive never appears | Try the double-tap on the reset button again (two presses within half a second); try another cable or USB port. The bootloader is independent of the firmware, so a failed flash never "bricks" the half |
-| Vial won't connect | Use USB, not Bluetooth, and unlock with both left thumb keys (see [Vial](#changing-the-keymap-with-vial)) |
+| Vial won't connect | Use USB on the right half, not Bluetooth, and unlock with both left thumb keys (see [Vial](#changing-the-keymap-with-vial)) |
 | The pointer feels wrong on another computer | It is tuned to one Mac; see [Pointer feel](#pointer-feel) |
 | You want to start over | Flash `parix42-rmk-reset.uf2` on a half: it wipes that half's stored memory (pairings, Vial edits), blinks the module's blue LED slowly when done, and waits. Then flash the normal firmware for that half again |
 
@@ -380,9 +402,9 @@ commits it back whenever the keymap changed.
 | `config/keyboard.toml` | The keymap and the whole hardware description: pins, layers, combos, tap-hold timing, Bluetooth, trackpad, storage. Read at compile time. Changing it wipes the keyboard's stored settings at the next start |
 | `config/vial.json` | The layout as Vial draws it |
 | `config/layout.json` | The keys where they are on the PCB (positions and angles from its KiCad file); `docs/keymap.svg` is drawn on it |
-| `src/central.rs`, `src/peripheral.rs` | The two binaries, one per half |
+| `src/central.rs`, `src/peripheral.rs` | The two binaries: central is the right half (`parix42-rmk-right.uf2`), peripheral the left (`parix42-rmk-left.uf2`) |
 | `src/rail.rs` | The switched supply to the display header: off in sleep on the left half (the screen), kept on on the right (the trackpad, so it can wake the keyboard) |
-| `src/status.rs`, `src/status_view.rs` | The left half's screen |
+| `src/status.rs`, `src/status_view.rs` | The left half's screen. What it shows of the right half arrives through `vendor/rmk/rmk/src/panel.rs` |
 | `src/reset.rs` | The memory-wipe image |
 | `vendor/rmk`, `vendor/nrf-mpsl` | RMK and Nordic's MPSL bindings, with this keyboard's changes; each `*PATCH*.md` there says what was changed and why |
 | `scripts/` | Flashing helpers for macOS, the keymap renderer, the pointer calibration recorder, passive Mac-side monitors |
@@ -393,7 +415,9 @@ The [Parix 52](https://github.com/dieselsaurav/parix52)'s firmware (commit `3018
 with the 42-key layout of the earlier
 [Corne port](https://github.com/dieselsaurav/parix-rmk-corne), which runs on this same
 PCB. What differs from the Parix 52: no key lights (the PCB has none), four rows instead
-of five, three thumb keys a side, and the TPS43 in place of the Cirque pad.
+of five, three thumb keys a side, the TPS43 in place of the Cirque pad, and the roles the
+other way round: here the half with the pad is the central and the screen is on the
+peripheral.
 
 ## Hardware reference
 
