@@ -28,7 +28,7 @@ args = [
     "--",
     "-O",
     "ihex",
-    "build/parix42-rmk-central.hex",
+    "build/parix42-rmk-right.hex",
 ]
 dependencies = ["install-llvm-tools", "flip-link", "prepare-build-dir"]
 
@@ -46,7 +46,7 @@ args = [
     "--",
     "-O",
     "ihex",
-    "build/parix42-rmk-peripheral.hex",
+    "build/parix42-rmk-left.hex",
 ]
 dependencies = ["install-llvm-tools", "flip-link", "prepare-build-dir"]
 
@@ -59,9 +59,9 @@ command = "cargo"
 args = [
     "hex-to-uf2",
     "--input-path",
-    "build/parix42-rmk-central.hex",
+    "build/parix42-rmk-right.hex",
     "--output-path",
-    "build/parix42-rmk-central.uf2",
+    "build/parix42-rmk-right.uf2",
     "--family",
     "nrf52840",
 ]
@@ -76,9 +76,9 @@ command = "cargo"
 args = [
     "hex-to-uf2",
     "--input-path",
-    "build/parix42-rmk-peripheral.hex",
+    "build/parix42-rmk-left.hex",
     "--output-path",
-    "build/parix42-rmk-peripheral.uf2",
+    "build/parix42-rmk-left.uf2",
     "--family",
     "nrf52840",
 ]

@@ -3,19 +3,18 @@
 
 use rmk::macros::rmk_central;
 
-mod bitmaps;
-mod layer_names;
 mod rail;
-mod status;
-mod status_view;
 
+// The RIGHT half: it talks to the host and reads the trackpad. The screen is
+// on the left half, the peripheral (see src/peripheral.rs).
 #[rmk_central]
 mod keyboard_central {
     use crate::rail::RailProcessor;
 
-    /// The module's switched VCC output (P0.13), which feeds the OLED.
+    /// The module's switched VCC output (P0.13), which feeds the trackpad:
+    /// left on while the keyboard sleeps, so a touch can wake it.
     #[register_processor]
     fn vcc_rail() -> RailProcessor {
-        RailProcessor::new(p.P0_13)
+        RailProcessor::always_on(p.P0_13)
     }
 }

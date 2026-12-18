@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Flash over the bootloader's serial port instead of the UF2 drive.
-#   scripts/flash-serial.sh build/parix42-rmk-central.hex
+#   scripts/flash-serial.sh build/parix42-rmk-right.hex
 # The Adafruit bootloader 0.6.0 on the nice!nano drops off USB in the middle
 # of a UF2 copy (adafruit/Adafruit_nRF52_Bootloader#212); serial DFU does not
 # use the drive. The board must already be in the bootloader.

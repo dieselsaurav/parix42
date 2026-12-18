@@ -9,8 +9,8 @@ Firmware for the **Parix 42**, a 42-key wireless split keyboard with a trackpad.
 |---|---|
 | **PCB** | [Corne V4 Pro Micro Edition](https://github.com/klouderone/cornev4promicroedition) |
 | **Controllers** | nice!nano v2, one in each half |
-| **Left half** | Small OLED screen; connects to the computer |
-| **Right half** | Azoteq TPS43 trackpad |
+| **Left half** | Small OLED screen |
+| **Right half** | Azoteq TPS43 trackpad; connects to the computer |
 | **Links** | Bluetooth between the halves; Bluetooth or USB to the computer |
 | **Firmware** | [RMK](https://github.com/HaoboGu/rmk), written in Rust |
 
@@ -33,15 +33,17 @@ As of 11 December 2026 the firmware runs on the keyboard.
 | | |
 |---|---|
 | **Tried on the hardware** | Typing, Bluetooth and USB, the screen; on the trackpad: pointer, tap, two-finger tap, vertical scroll, sideways scroll, pinch to zoom, the MOUSE layer, speed keys, sniper, waking by touch |
-| **Built, not yet confirmed** | Hold-then-move drag, recovery from a stuck touch, the pointer-lag fixes, Vial's layout over Bluetooth (see [Vial](#changing-the-keymap-with-vial)), swipes |
+| **Built, not yet confirmed** | Hold-then-move drag, recovery from a stuck touch, what the left screen shows of the right half, Vial over Bluetooth, swipes |
+| **Measured** | Over Bluetooth to a Mac the pointer's reports arrive every 15 ms; with the right half as the brain about 2 in 100 arrive late (it was 10 in 100). USB is quicker: every 9 ms |
 | **Tuned to one setup** | The pointer's feel matches one MacBook over USB; see [Pointer feel](#pointer-feel) |
 
 ## Quick start
 
 1. Download the three files from **[Releases → latest](../../releases/tag/latest)**.
-2. Flash `parix42-rmk-central.uf2` to the **left** half and `parix42-rmk-peripheral.uf2`
+2. Flash `parix42-rmk-left.uf2` to the **left** half and `parix42-rmk-right.uf2`
    to the **right** half ([how](#updating-the-firmware)).
-3. Plug the left half into the computer, or pair "Parix 42" over Bluetooth.
+3. Plug the **right** half into the computer (it is the half that talks to the computer,
+   because it carries the trackpad), or pair "Parix 42" over Bluetooth.
 
 The right half finds the left by itself.
 
@@ -107,12 +109,14 @@ Press the two keys together.
 
 ## Connecting: USB and Bluetooth
 
-The **left half is the brain**: it connects to the computer and runs the keymap. The
-right half connects to the left over Bluetooth by itself; there is nothing to pair there.
+The **right half is the brain**: it connects to the computer, runs the keymap and reads
+the trackpad. The left half connects to the right over Bluetooth by itself; there is
+nothing to pair there. (Until 18 Dec 2026 the left was the brain. Over Bluetooth the
+pointer then lagged, because every reading of the pad crossed two radio links.)
 
 | Link | How |
 |---|---|
-| **USB** | Plug the left half in. It types over USB whenever Bluetooth is not connected |
+| **USB** | Plug the right half in. It types over USB whenever Bluetooth is not connected |
 | **Bluetooth** | Pair "Parix 42" in the computer's Bluetooth settings. Four computers are remembered, one per profile |
 
 ### Esc-thumb shortcuts
@@ -229,7 +233,7 @@ line to VCC.
 
 ### Tuning
 
-All of these are in `[[split.peripheral.input_device.iqs5xx]]` in `config/keyboard.toml`.
+All of these are in `[[split.central.input_device.iqs5xx]]` in `config/keyboard.toml`.
 
 | To change | Setting | Flash |
 |---|---|---|
@@ -293,7 +297,7 @@ from the cell's voltage, right to within about five to ten points.
 The keymap can be edited live, with no reflashing, in [Vial](https://get.vial.today)
 (desktop app) or [vial.rocks](https://vial.rocks) in Chrome.
 
-1. Connect the **left half by USB**. If it is also connected over Bluetooth, Vial may
+1. Connect the **right half by USB**. If it is also connected over Bluetooth, Vial may
    pick the Bluetooth entry and fail: disconnect it in the computer's Bluetooth menu
    first, or choose the other "Parix 42" in Vial's device list.
 2. Open Vial. When it asks you to unlock, **hold both left thumb keys** (Space and Tab,
@@ -313,8 +317,8 @@ The latest firmware built from this repository is at
 
 | File | Goes on |
 |---|---|
-| `parix42-rmk-central.uf2` | The **left** half |
-| `parix42-rmk-peripheral.uf2` | The **right** half |
+| `parix42-rmk-left.uf2` | The **left** half |
+| `parix42-rmk-right.uf2` | The **right** half |
 | `parix42-rmk-reset.uf2` | Either half, only to wipe its memory (see below) |
 
 ### Flashing a half
@@ -347,7 +351,7 @@ each half first, then the normal firmware, and forget the old keyboard on your c
 | Problem | What to do |
 |---|---|
 | The computer shows "Parix 42" but typing does nothing, or it keeps connecting and disconnecting | The computer still holds an old pairing. Forget the device in the Bluetooth settings and pair again |
-| Keys from one half don't type | The halves have lost each other. Switch both off at the slide switch, wait a few seconds, switch the left on first, then the right |
+| Keys from one half don't type | The halves have lost each other. Switch both off at the slide switch, wait a few seconds, switch the right on first, then the left |
 | A half won't take a firmware file, or the `NICENANO` drive never appears | Try the double-tap on the reset button again (two presses within half a second); try another cable or USB port. The bootloader is independent of the firmware, so a failed flash never "bricks" the half |
 | Vial won't connect | Use USB, not Bluetooth, and unlock with both left thumb keys (see [Vial](#changing-the-keymap-with-vial)) |
 | The pointer feels wrong on another computer | It is tuned to one Mac; see [Pointer feel](#pointer-feel) |
@@ -358,7 +362,7 @@ each half first, then the normal firmware, and forget the old keyboard on your c
 ```sh
 rustup target add thumbv7em-none-eabihf
 cargo install cargo-make
-cargo make uf2            # build/parix42-rmk-{central,peripheral,reset}.uf2
+cargo make uf2            # build/parix42-rmk-{left,right,reset}.uf2
 cargo make keymap         # docs/keymap.svg (needs: pip install keymap-drawer==0.23.0)
 ```
 
@@ -407,7 +411,7 @@ The pins below are read off the PCB's schematic.
 | | |
 |---|---|
 | **Matrix** | 4 rows × 12 columns, COL2ROW; row 3 is the thumb row (three keys a side) |
-| **Roles** | Left half = central, right half = peripheral |
+| **Roles** | Right half = central, left half = peripheral |
 | **Finding each other** | Fixed Bluetooth addresses set in `keyboard.toml` |
 
 > [!CAUTION]

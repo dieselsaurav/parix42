@@ -297,3 +297,13 @@ for k in (40, 55, 70, 85, 100, 125, 150, 175, 200):
   0.10.1 has every write refused. Not a firmware matter as far as is known.
 - Known, not fixed: a dynamic-keymap buffer read (0x12) asking for more than 28 bytes
   makes the keyboard drop the link (seen from a test script; Vial does not send one).
+
+## The screen on the peripheral, the pad on the central (Parix 42, 2026-12-18)
+
+`rmk/src/panel.rs` (new), `SplitMessage::Panel`, `event::PanelEvent`, and calls to
+`panel::changed()` in battery.rs, pointing.rs and display/mod.rs. The halves swapped
+roles so that the trackpad is read on the half that talks to the host; panel.rs carries
+to the peripheral's status screen what only the central knows (its battery, the pointer
+speed, the sniper, the screen brightness). Also: split interval 12.5 ms (was 7.5) and a
+host interval request of 11.25 ms, both for the pointer over Bluetooth; the reasons are
+in the comments in `split/ble/central.rs` and `ble/mod.rs`.

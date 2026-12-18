@@ -1,8 +1,13 @@
 # ============================================================================
 # Parix 42 — Corne V4 Pro Micro Edition PCB (Kea Workshop), 2x nice!nano v2
 # (nRF52840), wireless BLE, Azoteq TPS43 trackpad on the right half.
-#   Left half  = central    (talks USB/BLE to the host, owns the keymap, runs Vial)
-#   Right half = peripheral (talks BLE to the central only; carries the trackpad)
+#   Right half = central    (talks USB/BLE to the host, owns the keymap, runs
+#                            Vial; carries the trackpad)
+#   Left half  = peripheral (talks BLE to the central only; carries the screen)
+# The halves changed roles on 18 Dec 2026: with the left as central every
+# reading of the pad crossed the link between the halves before it went to the
+# host, and over Bluetooth the pointer lagged. The matrix did not move: the
+# left is still columns 0-5, the right 6-11.
 #
 # The firmware is the Parix 52's (dieselsaurav/parix52, commit 301802d) with
 # the 42-key layout of the Corne port (dieselsaurav/parix-rmk-corne), which
@@ -273,58 +278,27 @@ TL = { enable_flow_tap = false, normal_mode = true, hold_timeout = "200ms", gap_
 [split]
 connection = "ble"
 
-# ---- LEFT half = central ----
+# ---- RIGHT half = central ----
 [split.central]
 rows = 4
 cols = 6
 row_offset = 0
-col_offset = 0
+col_offset = 6
 ble_addr = [0x42, 0x10, 0x58, 0x49, 0x72, 0xd7]
 battery_adc_pin = "vddh"
 adc_divider_measured = 2000
 adc_divider_total = 2806
 
 # Pins read off the PCB's schematic (ref/corne-v4-pme in the case repo):
-# rows pro_micro 4,5,6,7; cols A3,A2,A1,A0,15,14 from the outer column in.
-# Diodes col2row. Default (deferred) debouncer: the eager "fast" one caused
-# stuck/repeating keys on the sofle port.
+# rows pro_micro 4,5,6,7; the right half's cols 14,15,A0,A1,A2,A3 from the
+# inner column out. Diodes col2row. Default (deferred) debouncer: the eager
+# "fast" one caused stuck/repeating keys on the sofle port.
 [split.central.matrix]
-matrix_type = "normal"
-row_pins = ["P0_22", "P0_24", "P1_00", "P0_11"]
-col_pins = ["P0_31", "P0_29", "P0_02", "P1_15", "P1_13", "P1_11"]
-
-# Central OLED — SSD1306 128x32 on the display header, status renderer
-# (output/profile, battery, layer name). Event-driven only.
-# If content renders upside-down for your mount, change rotation to 180.
-[split.central.display]
-driver = "ssd1306"
-size = "128x32"
-rotation = 0
-renderer = "crate::status::StatusRenderer"
-
-[split.central.display.protocol.i2c]
-instance = "TWISPI0"
-sda = "P0_17"
-scl = "P0_20"
-
-# ---- RIGHT half = peripheral ----
-[[split.peripheral]]
-rows = 4
-cols = 6
-row_offset = 0
-col_offset = 6
-ble_addr = [0x43, 0x10, 0x58, 0x49, 0x72, 0xe8]
-battery_adc_pin = "vddh"
-adc_divider_measured = 2000
-adc_divider_total = 2806
-
-# Right half mirrors the left: cols 14,15,A0,A1,A2,A3 from the inner column out.
-[split.peripheral.matrix]
 matrix_type = "normal"
 row_pins = ["P0_22", "P0_24", "P1_00", "P0_11"]
 col_pins = ["P1_11", "P1_13", "P1_15", "P0_02", "P0_29", "P0_31"]
 
-# Right (peripheral): Azoteq TPS43 trackpad (IQS572, I2C address 0x74) on the
+# Right (central): Azoteq TPS43 trackpad (IQS572, I2C address 0x74) on the
 # display header, in place of a display. Five wires, pad connector J1 to
 # the header's pads:
 #   J1 pin 6 SDA   -> header pad 1 (MOSI, P0.17)
@@ -337,7 +311,7 @@ col_pins = ["P1_11", "P1_13", "P1_15", "P0_02", "P0_29", "P0_31"]
 # NOT YET TRIED ON HARDWARE (2026-12-08): the wiring, the axes and the
 # gesture settings below are from the datasheets. If the cursor runs the
 # wrong way, the proc_ lines are the ones to change.
-[[split.peripheral.input_device.iqs5xx]]
+[[split.central.input_device.iqs5xx]]
 name = "trackpad"
 id = 0
 rdy = "P0_06"
@@ -382,7 +356,39 @@ proc_swap_xy = false
 proc_invert_x = true
 proc_invert_y = true
 
-[split.peripheral.input_device.iqs5xx.i2c]
+[split.central.input_device.iqs5xx.i2c]
+instance = "TWISPI0"
+sda = "P0_17"
+scl = "P0_20"
+
+# ---- LEFT half = peripheral ----
+[[split.peripheral]]
+rows = 4
+cols = 6
+row_offset = 0
+col_offset = 0
+ble_addr = [0x43, 0x10, 0x58, 0x49, 0x72, 0xe8]
+battery_adc_pin = "vddh"
+adc_divider_measured = 2000
+adc_divider_total = 2806
+
+# Left half: cols A3,A2,A1,A0,15,14 from the outer column in.
+[split.peripheral.matrix]
+matrix_type = "normal"
+row_pins = ["P0_22", "P0_24", "P1_00", "P0_11"]
+col_pins = ["P0_31", "P0_29", "P0_02", "P1_15", "P1_13", "P1_11"]
+
+# Left OLED — SSD1306 128x32 on the display header, status renderer
+# (output/profile, battery, layer name). Event-driven only. What it shows of
+# the central comes over the link between the halves (vendor/rmk panel.rs).
+# If content renders upside-down for your mount, change rotation to 180.
+[split.peripheral.display]
+driver = "ssd1306"
+size = "128x32"
+rotation = 0
+renderer = "crate::status::StatusRenderer"
+
+[split.peripheral.display.protocol.i2c]
 instance = "TWISPI0"
 sda = "P0_17"
 scl = "P0_20"

@@ -122,6 +122,9 @@ pub mod processor;
 pub mod split;
 pub mod state;
 pub mod key_light;
+// PARIX PATCH
+#[cfg(feature = "split")]
+pub mod panel;
 #[cfg(feature = "storage")]
 pub mod storage;
 #[cfg(not(feature = "_no_usb"))]

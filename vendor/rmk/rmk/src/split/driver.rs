@@ -207,6 +207,7 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
         let mut sleep_sub = crate::event::SleepStateEvent::subscriber();
         // PARIX PATCH
         let mut light_sub = crate::event::LightEvent::subscriber();
+        let mut panel_sub = crate::event::PanelEvent::subscriber();
         #[cfg(feature = "dfu_split")]
         let mut dfu_sub = DfuCmdEvent::subscriber();
 
@@ -228,6 +229,13 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
             .await
             .is_err()
         {
+            return;
+        }
+
+        // PARIX PATCH: and what its status screen shows of this half.
+        #[cfg(all(feature = "display", feature = "storage"))]
+        crate::display::load_display_brightness().await;
+        if self.send(&SplitMessage::Panel(crate::panel::bits())).await.is_err() {
             return;
         }
 
@@ -264,6 +272,7 @@ impl<T: SplitReader + SplitWriter> PeripheralManager<T> {
                     },
                     e = sleep_sub.next_event().fuse() => SplitMessage::SleepState(e.0),
                     e = light_sub.next_event().fuse() => SplitMessage::Light(e.0),
+                    e = panel_sub.next_event().fuse() => SplitMessage::Panel(e.0),
                     with_feature("display"): e = wpm_sub.next_event().fuse() => SplitMessage::Wpm(e.0),
                     with_feature("display"): e = modifier_sub.next_event().fuse() => SplitMessage::Modifier(e.modifier.into_bits()),
                 }

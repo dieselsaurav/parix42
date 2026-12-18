@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Copy exactly one UF2 to the next NICENANO bootloader mount, then report.
-#   scripts/flash-uf2.sh build/parix42-rmk-central.uf2
+#   scripts/flash-uf2.sh build/parix42-rmk-right.uf2
 # Waits up to 20 minutes for the volume. Never falls through to a second
 # image: one invocation, one file, one board.
 UF2=${1:?usage: flash-uf2.sh <file.uf2>}

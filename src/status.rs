@@ -93,12 +93,14 @@ impl DisplayRenderer<BinaryColor> for StatusRenderer {
                 bt,
                 active,
                 prefer_bluetooth: ctx.preferred_output == ConnectionType::Ble,
+                // This is the left half, the peripheral: its own battery, and
+                // the right's as the central reports it over the link.
                 left: percent(&ctx.battery),
-                right: ctx.peripheral_batteries.first().and_then(|b| percent(b)),
-                right_linked: ctx.peripherals_connected.first().copied().unwrap_or(false),
+                right: rmk::panel::central_battery(),
+                right_linked: ctx.central_connected,
                 // The left knows at once; the right says so with its battery level.
                 left_charging: usb_powered() || charging(&ctx.battery),
-                right_charging: ctx.peripheral_batteries.first().is_some_and(|b| charging(b)),
+                right_charging: rmk::panel::central_charging(),
                 cmd: m.left_gui() || m.right_gui(),
                 opt: m.left_alt() || m.right_alt(),
                 ctrl: m.left_ctrl() || m.right_ctrl(),

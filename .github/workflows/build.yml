@@ -43,8 +43,8 @@ jobs:
         with:
           name: parix42-firmware-${{ github.sha }}
           path: |
-            build/parix42-rmk-central.uf2
-            build/parix42-rmk-peripheral.uf2
+            build/parix42-rmk-right.uf2
+            build/parix42-rmk-left.uf2
             build/parix42-rmk-reset.uf2
 
       # Every push to main refreshes the "latest" release, so the download
@@ -57,9 +57,9 @@ jobs:
           gh release delete latest --cleanup-tag --yes 2>/dev/null || true
           gh release create latest \
             --title "Parix 42 firmware (latest from main)" \
-            --notes "Built from ${{ github.sha }}. Flash parix42-rmk-central.uf2 on the LEFT half and parix42-rmk-peripheral.uf2 on the RIGHT half; see the README." \
-            build/parix42-rmk-central.uf2 \
-            build/parix42-rmk-peripheral.uf2 \
+            --notes "Built from ${{ github.sha }}. Flash parix42-rmk-left.uf2 on the LEFT half and parix42-rmk-right.uf2 on the RIGHT half (the right half is the one that connects to the computer); see the README." \
+            build/parix42-rmk-right.uf2 \
+            build/parix42-rmk-left.uf2 \
             build/parix42-rmk-reset.uf2
 
   keymap:

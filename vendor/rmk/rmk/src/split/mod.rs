@@ -66,6 +66,8 @@ pub(crate) enum SplitMessage {
     SleepState(bool),
     /// PARIX PATCH: key-light settings from central to peripheral (key_light.rs).
     Light(u16),
+    /// PARIX PATCH: the central's side of a peripheral's status screen (panel.rs).
+    Panel(u32),
     /// Battery status, from peripheral to central
     #[cfg(feature = "_ble")]
     BatteryStatus(BatteryStatusEvent),

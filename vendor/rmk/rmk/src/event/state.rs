@@ -75,3 +75,12 @@ impl LightEvent {
 }
 
 impl_payload_wrapper!(LightEvent, u16);
+
+/// PARIX PATCH: what a peripheral's status screen needs from the central
+/// changed; the payload is packed as `crate::panel` describes.
+#[event(channel_size = 2, pubs = 6, subs = 2)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, MaxSize)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct PanelEvent(pub u32);
+
+impl_payload_wrapper!(PanelEvent, u32);

@@ -263,6 +263,8 @@ pub(crate) async fn step_pointer_speed(faster: bool) {
         return;
     }
     POINTER_LEVEL.store(new, Relaxed);
+    #[cfg(feature = "split")]
+    crate::panel::changed();
     #[cfg(feature = "storage")]
     crate::storage::store_user_data(POINTER_SLOT, &[new]).await.ok();
 }
@@ -281,7 +283,27 @@ pub fn sniper_held() -> bool {
 
 /// The sniper key went down or came up.
 pub(crate) fn set_sniper(held: bool) {
+    if SNIPER_HELD.swap(held, core::sync::atomic::Ordering::Relaxed) != held {
+        #[cfg(feature = "split")]
+        crate::panel::changed();
+    }
+}
+
+/// ...as the central reports it, on a peripheral with the status screen.
+#[cfg(feature = "split")]
+pub(crate) fn set_sniper_quiet(held: bool) {
     SNIPER_HELD.store(held, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// The speed step, for the split link (panel.rs).
+#[cfg(feature = "split")]
+pub(crate) fn pointer_level() -> u8 {
+    POINTER_LEVEL.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "split")]
+pub(crate) fn set_pointer_level(level: u8) {
+    POINTER_LEVEL.store(level.min(POINTER_SPEEDS.len() as u8 - 1), core::sync::atomic::Ordering::Relaxed);
 }
 
 /// Scale one event's X and Y by the chosen speed (and the sniper), carrying
@@ -947,6 +969,8 @@ impl<'a> PointingProcessor<'a> {
                     );
                 }
                 POINTER_LOADED.store(true, core::sync::atomic::Ordering::Relaxed);
+                #[cfg(feature = "split")]
+                crate::panel::changed();
             }
         }
         // a drag whose device has gone quiet: let the button go

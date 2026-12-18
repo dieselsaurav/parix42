@@ -185,6 +185,9 @@ impl BatteryProcessor {
         self.battery_status = status;
         BATTERY_STATUS.lock(|c| c.set(status));
         publish_event(BatteryStatusEvent::from(status));
+        // PARIX PATCH: ...and to a status screen on the other half.
+        #[cfg(feature = "split")]
+        crate::panel::changed();
     }
 
     #[cfg(feature = "_ble")]

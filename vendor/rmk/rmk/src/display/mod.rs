@@ -127,6 +127,28 @@ pub(crate) async fn step_display_brightness(brighter: bool) {
     set_display_brightness(new);
     #[cfg(feature = "storage")]
     crate::storage::store_user_data(BRIGHTNESS_SLOT, &[new]).await.ok();
+    // (the screen may be on the other half: panel.rs)
+    #[cfg(feature = "split")]
+    {
+        crate::panel::brightness_known();
+        crate::panel::changed();
+    }
+}
+
+/// PARIX PATCH: the level the brightness keys last left, read on a half
+/// that has the keys but not the screen, to send to the half that has it.
+#[cfg(all(feature = "storage", feature = "split"))]
+pub(crate) async fn load_display_brightness() {
+    if let Ok(Some(data)) = embassy_time::with_timeout(
+        embassy_time::Duration::from_millis(250),
+        crate::storage::read_user_data(BRIGHTNESS_SLOT),
+    )
+    .await
+        && let Some(level) = data.first()
+    {
+        set_display_brightness(*level);
+        crate::panel::brightness_known();
+    }
 }
 
 pub(crate) fn display_brightness() -> u8 {
@@ -295,6 +317,7 @@ pub trait DisplayRenderer<C: PixelColor> {
 #[cfg_attr(feature = "_ble", processor(subscribe = [ConnectionStatusChangeEvent]))]
 #[cfg_attr(feature = "split", processor(subscribe = [PeripheralConnectedEvent, CentralConnectedEvent]))]
 #[cfg_attr(all(feature = "split", feature = "_ble"), processor(subscribe = [PeripheralBatteryEvent]))]
+#[cfg_attr(feature = "split", processor(subscribe = [crate::event::PanelEvent]))]
 #[cfg_attr(feature = "dongle", processor(subscribe = [DongleStateEvent]))]
 #[::rmk::macros::runnable_generated]
 pub struct DisplayProcessor<D, R = LogoRenderer>
@@ -465,6 +488,12 @@ where
 
         self.pending_render = false;
         self.last_render = Instant::now();
+    }
+
+    /// PARIX PATCH: the other half's side of the screen changed (panel.rs).
+    #[cfg(feature = "split")]
+    async fn on_panel_event(&mut self, _event: crate::event::PanelEvent) {
+        self.render().await;
     }
 
     async fn on_layer_change_event(&mut self, event: LayerChangeEvent) {

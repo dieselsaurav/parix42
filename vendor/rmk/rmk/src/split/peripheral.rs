@@ -170,6 +170,7 @@ impl<S: SplitWriter + SplitReader> SplitPeripheral<S> {
                         }
                         // PARIX PATCH
                         SplitMessage::Light(bits) => crate::key_light::apply(bits),
+                        SplitMessage::Panel(bits) => crate::panel::apply(bits),
                         // --- dfu_split: firmware update handlers ---
                         #[cfg(feature = "dfu_split")]
                         SplitMessage::FirmwareHashQuery => {

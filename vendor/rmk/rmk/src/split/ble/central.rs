@@ -263,9 +263,17 @@ pub(crate) async fn run_peripheral_session<
 /// Default connection parameters for the central <-> peripheral connection.
 fn default_split_conn_params() -> RequestedConnParams {
     RequestedConnParams {
-        min_connection_interval: Duration::from_micros(7500),
-        max_connection_interval: Duration::from_micros(7500),
-        max_latency: 30, // 232.5ms, same as the awake subrate params
+        // PARIX PATCH (2026-12-18): 12.5 ms, not 7.5. This radio serves the
+        // host as well, a Mac at 15 ms (or 11.25): a split interval that
+        // divides the host's keeps the two links' events landing on each
+        // other, and each time one of them is skipped. Measured on the
+        // pointer's reports over Bluetooth: 6 in 100 arrived a slot or more
+        // late (30..74 ms). 12.5 is what zmk-split-conn-ladder's table has
+        // for a pointer and a Mac; its author saw a trackball's lag at 7.5
+        // and at 15 go at 16.25. Costs up to 5 ms on the right half's keys.
+        min_connection_interval: Duration::from_micros(12_500),
+        max_connection_interval: Duration::from_micros(12_500),
+        max_latency: 18, // 237.5 ms, as it was at 7.5 x 30
         supervision_timeout: Duration::from_secs(6),
         ..Default::default()
     }

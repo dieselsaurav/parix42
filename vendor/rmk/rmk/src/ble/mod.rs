@@ -794,7 +794,11 @@ pub(crate) async fn set_conn_params<
         // The first request is what Apple devices accept:
         // https://developer.apple.com/accessories/Accessory-Design-Guidelines.pdf
         (Duration::from_millis(15), 30, Duration::from_secs(6)),
-        // The second request is for best performance
+        // PARIX PATCH (2026-12-18): 11.25 ms, the shortest interval Apple
+        // grants a HID device. At 15 ms a Mac had the pointer's reports in
+        // pairs 66 times a second (measured: median gap 14.7 ms).
+        (Duration::from_micros(11250), 30, Duration::from_secs(6)),
+        // The last request is for best performance
         (Duration::from_micros(7500), 60, Duration::from_secs(6)),
     ];
 
