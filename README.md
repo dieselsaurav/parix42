@@ -24,9 +24,12 @@ This page is the manual. The Parix 42 is based on the
 
 ## Quick start
 
-1. **Charge.** Plug a USB-C cable into each half. The halves charge whether they are
+![Where things are on the Parix 42: USB ports, power switches, screen, thumb keys and trackpad](docs/quickstart.svg)
+
+1. **Charge.** Plug a USB-C cable into the top edge of each half. The halves charge whether they are
    switched on or off.
-2. **Switch on.** Slide the power switch on the right half, then the left. The left
+2. **Switch on.** Slide the power switch, on the top edge under the USB socket, on the
+   right half, then the left. The left
    half's screen comes on. The two halves find each other by themselves.
 3. **Pair.** Open your computer's Bluetooth settings and choose **Parix 42**. The screen
    shows `BT1?` while it waits and `BT1` once connected. No Bluetooth? Plug the **right**
