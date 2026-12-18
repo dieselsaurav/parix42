@@ -276,3 +276,24 @@ CPI, DT = 818.0, 0.009                   # pad counts/inch, seconds per report
 for k in (40, 55, 70, 85, 100, 125, 150, 175, 200):
     print([round(inv(96*DT*k/100*T(max(s, 1)/(CPI*DT))) / max(s, 1) * 1024) for s in range(160)])
 ```
+
+## Trackpad and Vial fixes (Parix 42, 2026-12-14 to 2026-12-18)
+
+`rmk/src/input_device/iqs5xx.rs`, `rmk/src/input_device/pointing.rs`, `rmk/src/channel.rs`,
+`rmk/src/ble/mod.rs`. Each has its reason in a `PARIX PATCH` comment where it is.
+
+- One two-finger gesture a touch (`TwoFinger`), no tap as two fingers leave
+  (`TAP_AFTER_TWO`), zoom only after `ZOOM_START` counts. `GESTURE_DEBUG` (off) and its
+  handler in pointing.rs are a temporary readout and can go.
+- `press_and_hold` is now the left button held while the finger stays, as QMK's
+  `azoteq_iqs5xx.c` has it; it was a right click. `drag` (tap-then-hold) is kept, off.
+- `STUCK_TOUCH`: a touch silent for 12 s has the IC reseeded (System Control 0 bit 3).
+- LP1 / LP2 report rates written (40 / 80 ms); they were the module's stored values.
+- Pointer travel is carried, not queued, while a report waits for the host
+  (`PointingProcessor::carry`, `channel::report_queue_busy`).
+- `HOST_TALKING`: peripheral latency 0 on the host link while Vial writes, 30 again 15 s
+  after. Vial's requests took ~420 ms each to arrive; ~30 ms now (measured from a Mac).
+  Vial 0.7.3's desktop app still fails over Bluetooth on macOS: its bundled hidapi
+  0.10.1 has every write refused. Not a firmware matter as far as is known.
+- Known, not fixed: a dynamic-keymap buffer read (0x12) asking for more than 28 bytes
+  makes the keyboard drop the link (seen from a test script; Vial does not send one).

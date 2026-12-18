@@ -872,6 +872,17 @@ pub struct PointingProcessor<'a> {
     current_mode: PointingMode,
     /// The auto layer is on, and when it should go off if no motion comes.
     auto_layer_until: Option<Instant>,
+    /// PARIX PATCH: pointer travel held back while the host link was busy
+    /// (2026-12-18, Kumar: "some time i feel lag on the cursor"). Movement
+    /// went into the report queue, 16 deep, one report per pad reading: when
+    /// the link to the host fell behind (Bluetooth, sharing the radio with
+    /// the other half) the queue filled, and the pointer then ran up to 16
+    /// readings -- a fifth of a second -- behind the finger, and lost what
+    /// came after. Now a reading that finds a report still waiting is added
+    /// up here instead and goes out with the next one that finds the queue
+    /// empty, or from `poll` once the finger has stopped: at most one
+    /// movement report waits, and none is lost.
+    carry: (i32, i32),
 }
 
 impl<'a> PointingProcessor<'a> {
@@ -883,6 +894,7 @@ impl<'a> PointingProcessor<'a> {
             accumulator: MotionAccumulator::default(),
             current_mode: PointingMode::default(),
             auto_layer_until: None,
+            carry: (0, 0),
         }
     }
 
@@ -894,6 +906,23 @@ impl<'a> PointingProcessor<'a> {
             }
             self.auto_layer_until = Some(Instant::now() + self.config.auto_layer_timeout);
         }
+    }
+
+    /// Send the travel in `carry`, unless a report is still waiting.
+    fn flush_carry(&mut self, buttons: u8) {
+        if self.carry == (0, 0) || crate::channel::report_queue_busy() {
+            return;
+        }
+        let x = self.carry.0.clamp(-32767, 32767);
+        let y = self.carry.1.clamp(-32767, 32767);
+        self.carry = (self.carry.0 - x, self.carry.1 - y);
+        try_send_hid_report(Report::MouseReport(MouseReport {
+            buttons,
+            x: x as i16,
+            y: y as i16,
+            wheel: 0,
+            pan: 0,
+        }));
     }
 
     /// Every 50 ms: drop the auto layer once its deadline has passed. A key
@@ -935,6 +964,10 @@ impl<'a> PointingProcessor<'a> {
                 pan: 0,
             }));
         }
+        // (what a busy link held back, once the finger has stopped)
+        self.flush_carry(
+            self.keymap.mouse_buttons() | u8::from(DRAG_HELD.load(core::sync::atomic::Ordering::Relaxed)),
+        );
         if let (Some(layer), Some(until)) = (self.config.auto_layer, self.auto_layer_until)
             && Instant::now() >= until
         {
@@ -981,6 +1014,20 @@ impl<'a> PointingProcessor<'a> {
                 }
                 _ => {}
             }
+        }
+
+        // TEMPORARY (2026-12-14, the IQS5xx driver's GESTURE_DEBUG): the
+        // pad's scroll flag, zoom flag and "two fingers down" as mouse
+        // buttons 6, 7, 8, for a monitor on the host to read.
+        if gesture & 0x40 != 0 {
+            try_send_hid_report(Report::MouseReport(MouseReport {
+                buttons: self.keymap.mouse_buttons() | (click & 0b111) << 5,
+                x: 0,
+                y: 0,
+                wheel: 0,
+                pan: 0,
+            }));
+            return;
         }
 
         // PARIX PATCH: a gesture the pad detected itself (see HID_* above).
@@ -1169,7 +1216,13 @@ impl<'a> PointingProcessor<'a> {
                 // keyboard, and a pointer streaming at 100 Hz into a slow link
                 // held every key release behind it until the OS auto-repeated.
                 // A lost mouse delta is invisible; a late key release is not.
-                try_send_hid_report(Report::MouseReport(mouse_report));
+                if mouse_report.wheel == 0 && mouse_report.pan == 0 {
+                    self.carry.0 += i32::from(mouse_report.x);
+                    self.carry.1 += i32::from(mouse_report.y);
+                    self.flush_carry(mouse_report.buttons);
+                } else {
+                    try_send_hid_report(Report::MouseReport(mouse_report));
+                }
             }
             PointingMode::Caret(caret_config) => {
                 if let Some((keycode, count)) = compute_caret_taps(x, y, &mut self.accumulator, &caret_config) {

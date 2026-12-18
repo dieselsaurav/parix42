@@ -74,6 +74,12 @@ pub(crate) fn try_send_hid_report(report: Report) {
     }
 }
 
+/// PARIX PATCH: whether reports are waiting for the active transport's
+/// writer (see the pointing processor's `carry`).
+pub(crate) fn report_queue_busy() -> bool {
+    active_report_channel().is_some_and(|(_, ch)| !ch.is_empty())
+}
+
 /// Drains queued reports for `transport` and leaves an all-up keyboard report
 /// for its writer. Called on active-transport flips so the previous host
 /// releases any pressed keys without replaying stale queued reports later.

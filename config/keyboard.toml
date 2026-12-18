@@ -350,10 +350,10 @@ auto_layer_timeout_ms = 650
 # moving up or down = wheel. The chip detects all three itself.
 tap = true
 two_finger_tap = true
-# Tap, then touch again within 0.18 s and hold: drag. Lift and set down again
-# within 0.3 s to carry on; it ends when the finger stays off. (A tap's
-# release comes 0.18 s late because of it.)
-drag = true
+# Tap-then-hold drag: tap, touch again within 0.18 s and hold. OFF since
+# 17 Dec 2026: moving the pointer was being taken for it. Drag is
+# `press_and_hold` below instead, as QMK's driver for this chip has it.
+drag = false
 scroll = true
 # Pad counts of travel per wheel tick; the pad has about 48 counts per mm,
 # so 96 is a tick every 2 mm. Higher = slower.
@@ -363,8 +363,9 @@ scroll_invert = false
 #   two fingers sideways   pans (horizontal scroll), with `scroll`
 #   pinch                  zooms: Cmd+= / Cmd+- once per `zoom_divisor` counts
 #                          of finger travel (about 33 counts to the mm)
-#   finger held still      a right click (`press_and_hold`). OFF: a finger
-#                          resting on the pad would click on its own
+#   finger held still      `press_and_hold`: after 0.3 s the left button goes
+#                          down and stays down until the finger lifts, so
+#                          hold, then move = drag (select text, move windows)
 #   one-finger flick       `swipes`: left / right = forward / back (Cmd+] /
 #                          Cmd+[), up / down = Mission Control / App Expose
 #                          (Ctrl+Up / Ctrl+Down). OFF: a flick is also how the
@@ -372,7 +373,7 @@ scroll_invert = false
 #                          cannot tell the two apart
 zoom = true
 zoom_divisor = 160
-press_and_hold = false
+press_and_hold = true
 swipes = false
 # Pointer speed, percent of the pad's full resolution (10-100). 100 was too
 # quick (11 Dec 2026); lower = slower. Scrolling is not affected.

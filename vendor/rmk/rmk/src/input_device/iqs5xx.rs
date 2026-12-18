@@ -124,13 +124,44 @@ where
     scroll_acc: i32,
     /// PARIX PATCH: where a tap-then-hold drag stands.
     drag: DragState,
+    /// PARIX PATCH: since when a touch has been on the pad without moving
+    /// (see `STUCK_TOUCH`).
+    still_since: Option<Instant>,
     /// Sideways scroll travel not yet turned into a pan tick.
     pan_acc: i32,
     /// Pinch travel not yet turned into a zoom step.
     zoom_acc: i32,
     /// This touch's press-and-hold has been reported.
     hold_seen: bool,
+    /// Which way the pinch last went (+1 apart, -1 together).
+    zoom_dir: i32,
+    /// GESTURE_DEBUG: the flags last sent.
+    dbg_last: i16,
+    /// What this two-finger touch has turned out to be.
+    two: TwoFinger,
+    /// When two fingers were last down.
+    last_two: Instant,
 }
+
+/// PARIX PATCH (2026-12-14): one two-finger touch is ONE thing. Read off the
+/// pad with GESTURE_DEBUG: the IC flags a zoom in the middle of an ordinary
+/// two-finger scroll (the fingers' spacing wanders) and a scroll in the
+/// middle of a pinch, and a single tap as the second finger of either lifts
+/// a moment after the first. So: the first of scroll and zoom to get
+/// properly going owns the touch until both fingers are off -- a scroll
+/// with its first tick, a zoom only after `ZOOM_START` counts of it, more
+/// than a wandering scroll gives -- and a tap within `TAP_AFTER_TWO` of two
+/// fingers being down is not a click.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TwoFinger {
+    Undecided,
+    Scroll,
+    Zoom,
+}
+
+const ZOOM_START: i32 = 320;
+const TAP_AFTER_TWO: Duration = Duration::from_millis(350);
+
 
 /// PARIX PATCH (2026-12-11): tap, then touch again and hold = drag, as on a
 /// laptop pad and on ZSA's Navigator trackpad. A tap puts the left button
@@ -151,6 +182,21 @@ enum DragState {
     Regrip(Instant),
 }
 
+/// PARIX PATCH: a touch that is not one (2026-12-17, Kumar: "when is turn
+/// thrm on the trackpad behave wierd cursor did nt move and trigerred zoom,
+/// i had to restart both"). The IC measures touch against reference values
+/// it takes at power-up and afterwards updates only while nothing touches
+/// the pad (IQS5xx-B000 datasheet, 3.4). References taken with something on
+/// or near the pad leave it seeing a touch that is not there: it never
+/// rests, so it never corrects them, and with that touch counted every real
+/// finger is one of two -- no pointer, and scroll or zoom instead. Nothing
+/// in the IC times such a touch out. So here: a touch that has reported
+/// nothing for `STUCK_TOUCH` has the references taken afresh (RESEED,
+/// System Control 0 bit 3). A real finger resting that long loses its touch
+/// the same way; lifted, the pad rests and corrects itself.
+const STUCK_TOUCH: Duration = Duration::from_secs(12);
+const RESEED: [u8; 3] = [0x04, 0x31, 0b0000_1000];
+
 const DRAG_WINDOW: Duration = Duration::from_millis(180);
 const DRAG_REGRIP: Duration = Duration::from_millis(300);
 /// `Axis::Button` values beside the click mask in the low bits (bit 0 left,
@@ -170,6 +216,13 @@ pub const GESTURE_SWIPE_Y_NEG: i16 = 4;
 pub const GESTURE_ZOOM_IN: i16 = 5;
 pub const GESTURE_ZOOM_OUT: i16 = 6;
 pub const GESTURE_HOLD: i16 = 7;
+/// TEMPORARY (2026-12-14), to see what the IC reports for the gestures that
+/// "don't work": whenever the scroll flag, the zoom flag or "two fingers
+/// down" changes, a value with this bit and the three as its low bits goes
+/// out, and the pointing processor shows them to the host as mouse buttons
+/// 6, 7 and 8, which do nothing there. Off = false.
+pub const GESTURE_DEBUG: bool = false;
+pub const GESTURE_DEBUG_MARK: i16 = 0x4000;
 
 /// PARIX PATCH: what the pad does besides moving the cursor. The IC detects
 /// the gestures itself (§6); the driver only switches them on and reads the
@@ -193,7 +246,8 @@ pub struct Iqs5xxSettings {
     /// every `zoom_divisor` counts of it.
     pub zoom: bool,
     pub zoom_divisor: u16,
-    /// A finger held still: a right click, once, when the IC calls it a hold.
+    /// A finger held still (300 ms): the left button down until it leaves,
+    /// so moving on from the hold drags -- as QMK's driver. Not with `drag`.
     pub press_and_hold: bool,
     /// The IC's four one-finger swipes (a quick straight flick): back,
     /// forward, Mission Control, App Expose on the host. A flick is also how
@@ -296,9 +350,14 @@ where
             settings,
             scroll_acc: 0,
             drag: DragState::Idle,
+            still_since: None,
             pan_acc: 0,
             zoom_acc: 0,
             hold_seen: false,
+            zoom_dir: 0,
+            dbg_last: 0,
+            two: TwoFinger::Undecided,
+            last_two: Instant::MIN,
             i2c,
             window_detection: match rdy {
                 None => WindowDetection::Poll {
@@ -372,6 +431,14 @@ where
             (active_interval_ms >> 8) as u8, active_interval_ms as u8, // active mode
             (active_interval_ms >> 8) as u8, active_interval_ms as u8, // idle-touch mode
             0, 25, // idle mode (ms)
+            // PARIX PATCH (2026-12-18): LP1 and LP2 too, at 0x0580..0x0583.
+            // They were left at the module's stored values, which are not
+            // published (its datasheet measures current with LP2 "set to
+            // 160ms"): the pad rests in these modes after some seconds
+            // untouched, and the first touch is not seen until the next
+            // cycle -- the pointer starting late. 40 and 80 ms.
+            0, 40, // LP1 mode (ms)
+            0, 80, // LP2 mode (ms)
         ];
         const ACK_RESET: [u8; 3] = [
             0x04,
@@ -465,17 +532,31 @@ where
         // the finger stayed off, and a drag with the finger resting still
         // says so twice a second (the pointing processor lets the button go
         // if the pad falls silent).
+        let stuck_at = self.still_since.map(|t| t + STUCK_TOUCH);
         let deadline = match self.drag {
             DragState::TapWait(at) | DragState::Regrip(at) => Some(at),
             DragState::Dragging => Some(Instant::now() + Duration::from_millis(500)),
             DragState::Idle => None,
         };
+        let deadline = match (deadline, stuck_at) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         if let (WindowDetection::Rdy(rdy), Some(at)) = (&mut self.window_detection, deadline)
             && let embassy_futures::select::Either::Second(()) =
                 embassy_futures::select::select(rdy.wait_for_high(), Timer::at(at)).await
         {
+            let stuck = stuck_at.is_some_and(|t| Instant::now() >= t);
+            if stuck {
+                // (outside a window the IC answers the second try)
+                self.still_since = None;
+                warn!("iqs5xx {}: touch stuck, reseeding", self.pointing_device_id);
+                i2c_force_tx(&mut self.i2c, "reseed", &mut [Operation::Write(&RESEED[..])]).await?;
+                i2c_force_tx(&mut self.i2c, "end_session", &mut [Operation::Write(&END_SESSION[..])]).await?;
+            }
             let button = match self.drag {
-                DragState::Dragging => 0,
+                DragState::Dragging if !stuck => 0,
+                DragState::Idle => 0,
                 _ => {
                     self.drag = DragState::Idle;
                     BUTTON_DRAG_UP
@@ -550,11 +631,23 @@ where
             dx,
             dy,
         );
+        // PARIX PATCH: a touch that says nothing (see `STUCK_TOUCH`).
+        self.still_since = (number_of_fingers > 0).then(Instant::now);
         // PARIX PATCH: gestures. Gesture Events 0 bit 0 = single tap, Gesture
         // Events 1 bit 0 = two-finger tap, bit 1 = scroll (§8.10.1-§8.10.2).
         // A tap is sent alone as a button mask (bit 0 left, bit 1 right),
         // which the pointing processor turns into a press and a release.
-        let click = if self.settings.tap && gesture_events_0 & 0b1 != 0 {
+        let now_two = Instant::now();
+        if number_of_fingers >= 2 {
+            self.last_two = now_two;
+        }
+        if number_of_fingers == 0 {
+            self.two = TwoFinger::Undecided;
+        }
+        // (a tap as a two-finger touch ends is its second finger leaving)
+        let lone_tap = gesture_events_0 & 0b1 != 0
+            && (self.last_two == Instant::MIN || now_two.duration_since(self.last_two) > TAP_AFTER_TWO);
+        let click = if self.settings.tap && lone_tap {
             1
         } else if self.settings.two_finger_tap && gesture_events_1 & 0b1 != 0 {
             2
@@ -565,7 +658,7 @@ where
         // decides goes out as one button event, this cycle's movement with it.
         let click = if self.settings.tap && self.settings.drag {
             let now = Instant::now();
-            let tapped = gesture_events_0 & 0b1 != 0;
+            let tapped = lone_tap;
             let finger = number_of_fingers >= 1;
             match self.drag {
                 DragState::Idle if tapped => {
@@ -608,6 +701,25 @@ where
                 }
                 DragState::Regrip(_) => 0,
             }
+        } else if self.settings.press_and_hold {
+            // PARIX PATCH (2026-12-17, Kumar: "i guess qmk looks better"):
+            // drag as QMK's Azoteq driver does it. A finger held still for
+            // the IC's hold time (300 ms) is the left button going down; it
+            // stays down, the pointer moving with the finger, until the
+            // finger leaves. `Dragging` keeps the button alive on the
+            // central while a still finger sends nothing.
+            match self.drag {
+                DragState::Dragging if number_of_fingers == 0 => {
+                    self.drag = DragState::Idle;
+                    BUTTON_DRAG_UP
+                }
+                DragState::Dragging => 0,
+                _ if gesture_events_0 & 0b10 != 0 && number_of_fingers == 1 => {
+                    self.drag = DragState::Dragging;
+                    BUTTON_DRAG_DOWN
+                }
+                _ => click,
+            }
         } else {
             click
         };
@@ -616,8 +728,9 @@ where
         if number_of_fingers == 0 {
             self.hold_seen = false;
             self.zoom_acc = 0;
+            self.zoom_dir = 0;
         }
-        let zooming = self.settings.zoom && gesture_events_1 & 0b100 != 0;
+        let zooming = self.settings.zoom && gesture_events_1 & 0b100 != 0 && self.two != TwoFinger::Scroll;
         let gesture = if self.settings.swipes && gesture_events_0 & 0b00_0100 != 0 {
             GESTURE_SWIPE_X_NEG
         } else if self.settings.swipes && gesture_events_0 & 0b00_1000 != 0 {
@@ -626,19 +739,28 @@ where
             GESTURE_SWIPE_Y_POS
         } else if self.settings.swipes && gesture_events_0 & 0b10_0000 != 0 {
             GESTURE_SWIPE_Y_NEG
-        } else if self.settings.press_and_hold && gesture_events_0 & 0b10 != 0 && !self.hold_seen {
-            self.hold_seen = true;
-            GESTURE_HOLD
         } else if zooming {
             // while the IC reports a zoom, relative X is how far the fingers
             // moved apart (+) or together (-), as QMK's driver reads it
+            // (Each zoom report counts for at least 25 counts of it, the
+            // IC's own step between reports, in the direction of X's sign,
+            // or the last one's if X reads 0: QMK's driver goes by the sign
+            // alone, one step a report, which suggests the size cannot be
+            // relied on.)
             let divisor = i32::from(self.settings.zoom_divisor.max(1));
-            self.zoom_acc += i32::from(dx);
-            if self.zoom_acc >= divisor {
-                self.zoom_acc -= divisor;
+            if dx != 0 {
+                self.zoom_dir = i32::from(dx.signum());
+            }
+            self.zoom_acc += self.zoom_dir * i32::from(dx.unsigned_abs().max(25));
+            // (the first step takes ZOOM_START of it, and makes this touch a zoom)
+            let need = if self.two == TwoFinger::Zoom { divisor } else { ZOOM_START.max(divisor) };
+            if self.zoom_acc >= need {
+                self.zoom_acc -= need;
+                self.two = TwoFinger::Zoom;
                 GESTURE_ZOOM_IN
-            } else if self.zoom_acc <= -divisor {
-                self.zoom_acc += divisor;
+            } else if self.zoom_acc <= -need {
+                self.zoom_acc += need;
+                self.two = TwoFinger::Zoom;
                 GESTURE_ZOOM_OUT
             } else {
                 0
@@ -646,7 +768,16 @@ where
         } else {
             0
         };
-        let click = click | gesture << 8;
+        let mut click = click | gesture << 8;
+        if GESTURE_DEBUG && click == 0 {
+            let dbg = i16::from(gesture_events_1 & 0b10 != 0)
+                | i16::from(gesture_events_1 & 0b100 != 0) << 1
+                | i16::from(number_of_fingers >= 2) << 2;
+            if dbg != self.dbg_last {
+                self.dbg_last = dbg;
+                click = GESTURE_DEBUG_MARK | dbg;
+            }
+        }
         if click != 0 {
             let zero = |axis| AxisEvent {
                 typ: crate::event::AxisValType::Rel,
@@ -674,7 +805,7 @@ where
         let (dx, dy, wheel) = if zooming {
             // (a pinch moves nothing)
             (0, 0, 0)
-        } else if self.settings.scroll && gesture_events_1 & 0b10 != 0 {
+        } else if self.settings.scroll && gesture_events_1 & 0b10 != 0 && self.two != TwoFinger::Zoom {
             // (the divisor is in full-resolution counts: scaled with the speed)
             let divisor = (i32::from(self.settings.scroll_divisor.max(1))
                 * i32::from(self.settings.speed.clamp(10, 100))
@@ -693,6 +824,11 @@ where
             self.pan_acc -= pans * divisor;
             let pans = -(pans.clamp(-127, 127) as i16);
             pan = if self.settings.scroll_invert { -pans } else { pans };
+            if ticks != 0 || pans != 0 {
+                // a scroll that has moved something: this touch is a scroll
+                self.two = TwoFinger::Scroll;
+                self.zoom_acc = 0;
+            }
             (0, 0, if self.settings.scroll_invert { -ticks } else { ticks })
         } else {
             if number_of_fingers == 0 {

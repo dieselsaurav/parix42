@@ -612,7 +612,7 @@ async fn gatt_events_task(server: &Server<'_>, conn: &GattConnection<'_, '_, Def
                         } else {
                             #[cfg(feature = "host")]
                             match host_gatt_handler.handle_write(event.handle(), data, encrypted).await {
-                                HostWriteOutcome::Handled => {}
+                                HostWriteOutcome::Handled => HOST_TALKING.signal(()),
                                 HostWriteOutcome::CccdUpdated => cccd_updated = true,
                                 HostWriteOutcome::ControlPoint => control_point_write = true,
                                 HostWriteOutcome::Unhandled => {
@@ -816,9 +816,47 @@ pub(crate) async fn set_conn_params<
         .await;
     }
 
-    // Wait forever. This is because we want the conn params setting can be interrupted when the connection is lost.
-    // So this task shouldn't quit after setting the conn params.
-    core::future::pending::<()>().await;
+    // PARIX PATCH: quick answers while Vial is talking. With the latency
+    // above the keyboard listens only every 31st connection event when it
+    // has nothing to send, so each of Vial's requests waits up to 465 ms
+    // and Vial, which gives an answer 500 ms, errors out. While requests
+    // keep coming the keyboard listens on every event; fifteen seconds
+    // after the last one it goes back to saving power. This task still
+    // never ends, so losing the link can interrupt it as before.
+    loop {
+        HOST_TALKING.wait().await;
+        info!("[ble] host tool talking, listening on every event");
+        host_latency(stack, conn, 0).await;
+        while embassy_time::with_timeout(Duration::from_secs(15), HOST_TALKING.wait())
+            .await
+            .is_ok()
+        {}
+        info!("[ble] host tool quiet, back to saving power");
+        host_latency(stack, conn, 30).await;
+    }
+}
+
+/// Set when the host's configuration tool (Vial) writes to the keyboard.
+pub(crate) static HOST_TALKING: Signal<crate::RawMutex, ()> = Signal::new();
+
+/// The 15 ms interval Apple accepts, with the given peripheral latency.
+async fn host_latency<'a, 'b, C: Controller + ControllerCmdSync<LeReadLocalSupportedFeatures>, P: PacketPool>(
+    stack: &Stack<'_, C, P>,
+    conn: &GattConnection<'a, 'b, P>,
+    max_latency: u16,
+) {
+    update_conn_params(
+        stack,
+        conn.raw(),
+        &RequestedConnParams {
+            min_connection_interval: Duration::from_millis(15),
+            max_connection_interval: Duration::from_millis(15),
+            max_latency,
+            supervision_timeout: Duration::from_secs(6),
+            ..Default::default()
+        },
+    )
+    .await;
 }
 
 /// Serve one host keyboard connection.

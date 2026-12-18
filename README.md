@@ -32,8 +32,8 @@ As of 11 December 2026 the firmware runs on the keyboard.
 
 | | |
 |---|---|
-| **Tried on the hardware** | Typing, Bluetooth and USB, the screen; on the trackpad: pointer, tap, two-finger tap, vertical scroll, tap-then-hold drag, the MOUSE layer, speed keys, sniper, waking by touch |
-| **Built, not yet tried** | Sideways scroll, pinch to zoom, press-and-hold, swipes |
+| **Tried on the hardware** | Typing, Bluetooth and USB, the screen; on the trackpad: pointer, tap, two-finger tap, vertical scroll, sideways scroll, pinch to zoom, the MOUSE layer, speed keys, sniper, waking by touch |
+| **Built, not yet confirmed** | Hold-then-move drag, recovery from a stuck touch, the pointer-lag fixes, Vial's layout over Bluetooth (see [Vial](#changing-the-keymap-with-vial)), swipes |
 | **Tuned to one setup** | The pointer's feel matches one MacBook over USB; see [Pointer feel](#pointer-feel) |
 
 ## Quick start
@@ -146,14 +146,19 @@ header in place of a display.
 |---|---|
 | Touch and move | The pointer moves |
 | Tap with one finger | Left click |
-| Tap, then touch again straight away and hold | Drag. Lift and set down again within 0.3 s to carry on; stay off to drop |
+| Hold a finger still for 0.3 s, then move | Drag: the left button is down until the finger lifts |
 | Tap with two fingers | Right click |
 | Move two fingers up, down or sideways | Scroll |
 | Pinch two fingers apart or together | Zoom in or out (Cmd and +, Cmd and −) |
 | Touch the pad while the keyboard sleeps | It wakes |
 
-A tap's click is released 0.18 s late, because the keyboard waits to see whether a drag
-follows. Setting `drag = false` removes both the drag and the wait.
+Drag works as in QMK's driver for this chip (`press_and_hold`). The earlier tap-then-hold
+drag (`drag = true`) is still in the firmware but switched off: moving the pointer was
+being taken for it.
+
+If the pad ever stops moving the pointer and scrolls or zooms under one finger, it is
+seeing a touch that is not there (it took its bearings with something on it at power-up).
+Take your hands off it for 12 seconds and it takes them again.
 
 ### With the other hand
 
@@ -177,7 +182,6 @@ switched on in `config/keyboard.toml`.
 
 | Setting | Gesture | Does | Why it is off |
 |---|---|---|---|
-| `press_and_hold` | A finger held still | Right click | A finger resting on the pad clicks on its own |
 | `swipes` | A quick one-finger flick | Left / right: forward / back. Up / down: Mission Control / App Exposé | A flick is also how the pointer is thrown across the screen |
 
 ### Pointer feel
