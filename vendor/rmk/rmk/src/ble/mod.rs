@@ -310,9 +310,12 @@ async fn run_ble_keyboard<
             let now = Instant::now();
             let deadline = *adv_deadline.get_or_insert(now + Duration::from_secs(300));
             let timeout = deadline.saturating_duration_since(now);
+            // PARIX PATCH: what is left of the session's fast first 30 s
+            let fast_for = (deadline + crate::ble::adv::HOST_FAST_ADV)
+                .saturating_duration_since(now + Duration::from_secs(300));
 
             match select(
-                advertise(&mut peripheral, &server.server, adv, timeout),
+                advertise(&mut peripheral, &server.server, adv, timeout, fast_for),
                 profile_manager.update_profile(),
             )
             .await
@@ -370,7 +373,16 @@ async fn run_ble_keyboard<
                         // it is told to forget us, is advertised to again at
                         // once, or the keyboard would vanish from the pairing
                         // list until a key.
-                        Either::First(_) if crate::state::current_ble_status().state == BleState::Connected => {
+                        // (2026-12-20: `ble_wait_for_key_after_host_drop =
+                        // false` in keyboard.toml gives upstream's behaviour
+                        // back, for a host that drops the link without
+                        // sleeping and should find the keyboard again by
+                        // itself. Whatever is typed while there is no link
+                        // is lost either way.)
+                        Either::First(_)
+                            if crate::BLE_WAIT_FOR_KEY_AFTER_HOST_DROP
+                                && crate::state::current_ble_status().state == BleState::Connected =>
+                        {
                             info!("[ble] host link ended, waiting for a key before advertising");
                             set_ble_state(BleState::Inactive);
                             wait_for_user_input().await;
@@ -827,36 +839,46 @@ pub(crate) async fn set_conn_params<
     // keep coming the keyboard listens on every event; fifteen seconds
     // after the last one it goes back to saving power. This task still
     // never ends, so losing the link can interrupt it as before.
+    //
+    // (2026-12-20) Only the latency changes: the interval and the timeout
+    // are the ones the host has granted, read from the link, and the latency
+    // put back afterwards is the one that was in force. This asked for 15 ms
+    // both times, which took a host that had granted 7.5 ms (Windows) down
+    // to 15 ms for the rest of the connection once Vial had talked.
     loop {
         HOST_TALKING.wait().await;
+        let before = conn.raw().params();
         info!("[ble] host tool talking, listening on every event");
-        host_latency(stack, conn, 0).await;
+        host_latency(stack, conn, before, 0).await;
         while embassy_time::with_timeout(Duration::from_secs(15), HOST_TALKING.wait())
             .await
             .is_ok()
         {}
         info!("[ble] host tool quiet, back to saving power");
-        host_latency(stack, conn, 30).await;
+        // (the interval as it is now, should the host have changed it meanwhile)
+        let now = conn.raw().params();
+        host_latency(stack, conn, now, before.peripheral_latency).await;
     }
 }
 
 /// Set when the host's configuration tool (Vial) writes to the keyboard.
 pub(crate) static HOST_TALKING: Signal<crate::RawMutex, ()> = Signal::new();
 
-/// The 15 ms interval Apple accepts, with the given peripheral latency.
+/// The link's own interval and timeout (`link`), with the given peripheral latency.
 async fn host_latency<'a, 'b, C: Controller + ControllerCmdSync<LeReadLocalSupportedFeatures>, P: PacketPool>(
     stack: &Stack<'_, C, P>,
     conn: &GattConnection<'a, 'b, P>,
+    link: trouble_host::connection::ConnParams,
     max_latency: u16,
 ) {
     update_conn_params(
         stack,
         conn.raw(),
         &RequestedConnParams {
-            min_connection_interval: Duration::from_millis(15),
-            max_connection_interval: Duration::from_millis(15),
+            min_connection_interval: link.conn_interval,
+            max_connection_interval: link.conn_interval,
             max_latency,
-            supervision_timeout: Duration::from_secs(6),
+            supervision_timeout: link.supervision_timeout,
             ..Default::default()
         },
     )

@@ -8,7 +8,7 @@ linker = "flip-link"
 target = "thumbv7em-none-eabihf"     # Cortex-M4F and Cortex-M7F (with FPU)
 
 [env]
-DEFMT_LOG = "debug"
+DEFMT_LOG = "info"
 KEYBOARD_TOML_PATH =  { value = "config/keyboard.toml", relative = true }
 # trouble-host's per-connection event queue, default 2. Events are posted with
 # try_send and dropped when it is full, so with two slots a burst of PHY /

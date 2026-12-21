@@ -99,10 +99,9 @@ right over Bluetooth by itself; nothing to pair there.
 | O / P | The keyboard's own screen dimmer / brighter (five subtle steps) |
 | Y | Keyboard screen dark, until you press it again |
 
-Pairing is remembered across power-offs. **After a firmware update that changes the
-keymap file, all pairings are cleared** (see [Updating](#updating-the-firmware)); then
-forget "Parix 42" on the computer and pair again, otherwise the computer keeps trying
-the old pairing.
+Pairing is remembered across power-offs and firmware updates. If an update does clear it
+(see [Updating](#updating-the-firmware)), forget "Parix 42" on the computer and pair
+again, otherwise the computer keeps trying the old pairing.
 
 ## The trackpad
 
@@ -185,8 +184,8 @@ The keymap can be edited live, no reflashing, with [Vial](https://get.vial.today
 
 The pointer keys are in Vial's custom keys: "Ptr -", "Ptr +", "Snipe" and "Ptr cal".
 
-Vial keeps its changes in the keyboard's memory. A firmware update that changes the
-keymap file resets them; plain firmware updates keep them.
+Vial keeps its changes in the keyboard's memory, and firmware updates keep them (see
+[Updating](#updating-the-firmware)).
 
 ## Updating the firmware
 
@@ -211,10 +210,14 @@ To flash a half:
 Update both halves from the same release; they must match. Changes that only touch the
 keymap need only the right half.
 
-**Memory wipe.** When the keymap file (`config/keyboard.toml`) changes between releases,
-the first start of the new firmware clears the keyboard's stored settings: Bluetooth
-pairings, Vial edits, the selected profile. Forget "Parix 42" on your computers and pair
-again.
+**What an update keeps.** Bluetooth pairings, Vial edits and the selected profile are
+kept across firmware updates. The exception is an update that changes how settings are
+stored: its first start clears them, and you then forget "Parix 42" on your computers and
+pair again. The first update from a build older than 21 December 2026 is one of these.
+
+Because Vial edits are kept, a key you changed in Vial stays as you set it even when a
+new firmware ships a different keymap. To take the firmware's own keymap again, flash
+`parix42-rmk-reset.uf2` first (see [Start over](#if-something-goes-wrong)).
 
 **Coming from another firmware,** or from a Parix 42 build older than 18 December 2026
 (when the left half was the brain and the files were called `central` and `peripheral`):
@@ -265,7 +268,7 @@ Where things are:
 
 | Path | What |
 |---|---|
-| `config/keyboard.toml` | The keymap and the whole hardware description: pins, layers, combos, tap-hold timing, Bluetooth, trackpad, storage. Read at compile time. Changing it wipes the keyboard's stored settings at the next start |
+| `config/keyboard.toml` | The keymap and the whole hardware description: pins, layers, combos, tap-hold timing, Bluetooth, trackpad, storage. Read at compile time. A keymap changed here does not replace keys stored on the keyboard by Vial; flash the reset image first for that |
 | `config/vial.json` | The layout as Vial draws it |
 | `config/layout.json` | The keys where they are on the PCB (positions and angles from its KiCad file); `docs/keymap.svg` is drawn on it |
 | `src/central.rs`, `src/peripheral.rs` | The two binaries: central is the right half (`parix42-rmk-right.uf2`), peripheral the left (`parix42-rmk-left.uf2`) |

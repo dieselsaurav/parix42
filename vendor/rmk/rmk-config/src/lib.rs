@@ -342,6 +342,10 @@ pub(crate) struct RmkConstantsConfig {
     /// BLE Split Central sleep timeout in seconds (0 = disabled)
     #[serde_inline_default(0)]
     pub split_central_sleep_timeout_seconds: u32,
+    /// PARIX PATCH: after the host ends an encrypted link, stay quiet until
+    /// a key is pressed (true), or advertise again at once as upstream (false).
+    #[serde_inline_default(true)]
+    pub ble_wait_for_key_after_host_drop: bool,
     /// Maximum number of auto mouse layer entries; auto-derived from `[[behavior.auto_mouse_layer]]` if unset.
     #[serde(default)]
     pub auto_mouse_layer_max_num: Option<usize>,
@@ -470,6 +474,7 @@ impl Default for RmkConstantsConfig {
             split_peripherals_num: 0,
             ble_profiles_num: 3,
             split_central_sleep_timeout_seconds: 0,
+            ble_wait_for_key_after_host_drop: true,
             auto_mouse_layer_max_num: None,
             rynk_buffer_size: 488,
             dongle_pairing_window_secs: 30,

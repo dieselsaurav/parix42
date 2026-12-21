@@ -44,6 +44,16 @@ dcdc_reg1 = false
 # The MEDIA layer below and config/vial.json hard-code these positions.
 # ----------------------------------------------------------------------------
 [rmk]
+# Debounce 5 ms (RMK's default is 20; QMK's and ZMK's is 5), with the default
+# (deferred) debouncer: a change counts once it has read the same for this
+# long, on the press and on the release. 2026-12-20, not yet tried on a board:
+# if a key doubles, this is the number to raise.
+debounce_time = 5
+# After the computer ends the link (a Mac does when it sleeps) the keyboard
+# stays quiet until a key is pressed; advertising at once kept waking a Mac
+# (2026-10-26). false = advertise at once, for a computer that drops the link
+# without sleeping.
+ble_wait_for_key_after_host_drop = true
 ble_profiles_num = 4
 # 14 combos ported from ZMK (default slot limit is 8)
 combo_max_num = 16

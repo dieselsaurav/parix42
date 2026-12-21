@@ -273,7 +273,12 @@ fn default_split_conn_params() -> RequestedConnParams {
         // and at 15 go at 16.25. Costs up to 5 ms on the right half's keys.
         min_connection_interval: Duration::from_micros(12_500),
         max_connection_interval: Duration::from_micros(12_500),
-        max_latency: 18, // 237.5 ms, as it was at 7.5 x 30
+        // PARIX PATCH (2026-12-20): 3, not 18. The peripheral may sleep
+        // through that many events, and what the central sends it waits
+        // meanwhile: the layer, for the screen on the left half, came up to
+        // 237 ms late. 3 is 50 ms at most. Upstream's own figures for the
+        // peripheral: 38 uA at latency 30, 72 uA at 10.
+        max_latency: 3,
         supervision_timeout: Duration::from_secs(6),
         ..Default::default()
     }
@@ -294,9 +299,13 @@ fn sleep_split_conn_params() -> RequestedConnParams {
         }
     } else {
         RequestedConnParams {
-            min_connection_interval: Duration::from_millis(200),
-            max_connection_interval: Duration::from_millis(200),
-            max_latency: 20, // ~4s
+            // PARIX PATCH (2026-12-20): 100 ms x 4, not 200 ms x 20. With no
+            // host connected the peripheral could ignore the central for
+            // 4 s after the first key, so its screen came back late, and
+            // each of its own keys waited up to 200 ms.
+            min_connection_interval: Duration::from_millis(100),
+            max_connection_interval: Duration::from_millis(100),
+            max_latency: 4, // 0.5 s
             supervision_timeout: Duration::from_secs(15),
             ..Default::default()
         }

@@ -307,3 +307,21 @@ to the peripheral's status screen what only the central knows (its battery, the 
 speed, the sniper, the screen brightness). Also: split interval 12.5 ms (was 7.5) and a
 host interval request of 11.25 ms, both for the pointer over Bluetooth; the reasons are
 in the comments in `split/ble/central.rs` and `ble/mod.rs`.
+
+## A reviewer's fixes (2026-12-20, branch `review-fixes`)
+
+From a review of the Parix 52's firmware (Vijayendra Vasu, 2026-12-20); the same code is
+here. **Built, not yet run on a board.** Each has its reason in a `PARIX PATCH` comment.
+
+- `storage/mod.rs`: the schema hash takes a fixed string (`PARIX_STORAGE_SCHEMA`), not
+  `RMK_COMMIT`. CI's shallow checkout gave every release a new commit there, and each
+  release erased the pairings and the Vial edits. **Raise the number in that string when
+  a change here alters what is stored.** The first build with this still wipes once.
+- `ble/adv.rs`: a host is advertised to every 30 ms for the first 30 s of an advertising
+  session, then every 200 ms.
+- `ble/mod.rs`, `rmk-config` (`ble_wait_for_key_after_host_drop`, default true),
+  `rmk-types/build.rs`: the wait for a key after the host drops the link can be switched
+  off in keyboard.toml.
+- `split/ble/central.rs`: awake latency 3 (was 18); no-host sleep 100 ms x 4 (was
+  200 ms x 20).
+- keyboard.toml: `debounce_time = 5`. `.cargo/config.toml`: `DEFMT_LOG = "info"`.
