@@ -1,14 +1,27 @@
 # Parix 42
 
-Firmware for the **Parix 42**, a 42-key wireless split keyboard with a trackpad on the
-right half and a small screen on the left. It runs [RMK](https://github.com/HaoboGu/rmk),
+Firmware for the **[Parix 42](https://parix.in/products/parix-42-wireless-low-profile-split-keyboard)**, a 42-key wireless
+low-profile split keyboard with a trackpad on the right half and a small screen on the
+left. It runs [RMK](https://github.com/HaoboGu/rmk),
 a keyboard firmware written in Rust, on a nice!nano v2 (nRF52840) in each half. The two
 halves talk to each other over Bluetooth, and the keyboard talks to your computer over
 Bluetooth or USB.
 
 This page is the manual. The Parix 42 is based on the
 [Corne V4](https://github.com/foostan/crkbd); the rest is modified by
-[Parix](https://parix.in).
+[Parix](https://parix.in), who build and test each keyboard in Bengaluru.
+
+**[Buy the Parix 42 at parix.in →](https://parix.in/products/parix-42-wireless-low-profile-split-keyboard)**
+
+| | |
+|---|---|
+| **Keys** | 42: three rows of six and three thumb keys on each half, no number row |
+| **Switches** | Kailh Choc v2 Red linear, hot-swap |
+| **Pointer** | 43 × 40 mm multi-touch trackpad on the right half |
+| **Screen** | 0.91" OLED on the left half |
+| **Wireless** | Bluetooth to four computers, or USB-C; a battery and a power switch in each half |
+| **Tenting** | 10° magnetic legs, two per half, in the box |
+| **Remapping** | [Vial](#changing-the-keymap-with-vial), live, no flashing |
 
 - [Quick start](#quick-start)
 - [The keymap](#the-keymap)
@@ -26,8 +39,8 @@ This page is the manual. The Parix 42 is based on the
 
 ![Where things are on the Parix 42: USB ports, power switches, screen, thumb keys and trackpad](docs/quickstart.svg)
 
-1. **Charge.** Plug a USB-C cable into the top edge of each half. The halves charge whether they are
-   switched on or off.
+1. **Charge.** Plug a USB-C cable into the top edge of each half. The halves charge
+   whether they are switched on or off. (No cable is in the box; any USB-C cable does.)
 2. **Switch on.** Slide the power switch, on the top edge under the USB socket, on the
    right half, then the left. The left
    half's screen comes on. The two halves find each other by themselves.
@@ -39,6 +52,9 @@ This page is the manual. The Parix 42 is based on the
    full map is [below](#the-keymap).
 5. **Point.** Move a finger on the trackpad, tap to click, and move two fingers to
    scroll. More in [The trackpad](#the-trackpad).
+
+**Tenting.** The legs in the box hold to the underside of each half by magnets and tent
+it by 10°. Pull them off to lie the keyboard flat.
 
 The keyboard sleeps after ten minutes; press any key or touch the trackpad to wake it. If
 something does not behave, see [If something goes wrong](#if-something-goes-wrong).
@@ -124,7 +140,7 @@ The right half carries a 43 × 40 mm Azoteq TPS43 trackpad.
 - **Wake:** touching the pad wakes a sleeping keyboard.
 
 If the pad ever stops moving the pointer, or scrolls and zooms under one finger, take
-your hands off it for 12 seconds. It was switched on with something touching it, and it
+your hands off it for 4 seconds. It was switched on with something touching it, and it
 takes its bearings again by itself.
 
 **Pointer feel.** The pointer is made to move as it does under a MacBook's own trackpad,
@@ -175,9 +191,13 @@ about five to ten points. Use the slide switch when the keyboard is put away for
 The keymap can be edited live, no reflashing, with [Vial](https://get.vial.today)
 (desktop app) or [vial.rocks](https://vial.rocks) in Chrome.
 
-1. Connect the **right half by USB**. If it is also connected over Bluetooth, Vial may
-   pick the Bluetooth entry and fail: disconnect it in the computer's Bluetooth menu
-   first, or choose the other "Parix 42" in Vial's device list.
+1. Connect the keyboard:
+   - **vial.rocks in Chrome** works over Bluetooth or USB. Chrome asks you to choose
+     "Parix 42" from a list.
+   - **The Vial desktop app** needs the **right half on USB** (version 0.7.3 fails over
+     Bluetooth on macOS). If the keyboard is also connected over Bluetooth, Vial may pick
+     the Bluetooth entry and fail: disconnect it in the computer's Bluetooth menu first,
+     or choose the other "Parix 42" in Vial's device list.
 2. Open Vial. When it asks you to unlock, **hold both left thumb keys** (Space and Tab,
    the two inner ones) until it continues. The left half must be switched on.
 3. Change keys, layers, combos; every change is saved on the keyboard at once.
@@ -213,15 +233,13 @@ keymap need only the right half.
 **What an update keeps.** Bluetooth pairings, Vial edits and the selected profile are
 kept across firmware updates. The exception is an update that changes how settings are
 stored: its first start clears them, and you then forget "Parix 42" on your computers and
-pair again. The first update from a build older than 21 December 2026 is one of these.
+pair again.
 
 Because Vial edits are kept, a key you changed in Vial stays as you set it even when a
 new firmware ships a different keymap. To take the firmware's own keymap again, flash
 `parix42-rmk-reset.uf2` first (see [Start over](#if-something-goes-wrong)).
 
-**Coming from another firmware,** or from a Parix 42 build older than 18 December 2026
-(when the left half was the brain and the files were called `central` and `peripheral`):
-flash `parix42-rmk-reset.uf2` on each half first, then the normal firmware, and forget
+**Coming from another firmware:** flash `parix42-rmk-reset.uf2` on each half first, then the normal firmware, and forget
 the old keyboard on your computers.
 
 ## If something goes wrong
@@ -234,15 +252,15 @@ Bluetooth settings and pair again.
 the slide switch, wait a few seconds, switch the right on first, then the left.
 
 **The pointer does not move, or one finger scrolls or zooms.** Take your hands off the
-pad for 12 seconds (see [The trackpad](#the-trackpad)).
+pad for 4 seconds (see [The trackpad](#the-trackpad)).
 
 **A half won't take a firmware file / the `NICENANO` drive never appears.** Try the
 double-tap on the reset button again (two presses within half a second); try another
 cable or USB port. The bootloader is independent of the firmware, so a failed flash never
 "bricks" the half: double-tap again and copy the file again.
 
-**Vial won't connect.** Use USB on the right half, not Bluetooth, and unlock with both
-left thumb keys (see [Vial](#changing-the-keymap-with-vial)).
+**Vial won't connect.** Over Bluetooth use vial.rocks in Chrome; the desktop app needs
+USB on the right half. Unlock with both left thumb keys (see [Vial](#changing-the-keymap-with-vial)).
 
 **Start over.** Flash `parix42-rmk-reset.uf2` on a half: it wipes that half's stored
 memory (pairings, Vial edits), blinks the module's blue LED slowly when done, and waits.

@@ -7,7 +7,7 @@ Working notes for the Parix 42 firmware. The manual is the [README](../README.md
 | | |
 |---|---|
 | **Tried** | Typing from both halves, Bluetooth and USB, the screen; on the trackpad: pointer, tap, two-finger tap, vertical and sideways scroll, pinch to zoom, the MOUSE layer, speed keys, sniper, waking by touch |
-| **Built, not yet confirmed** | Hold-then-move drag, recovery from a stuck touch, what the left screen shows of the right half, Vial over Bluetooth, swipes |
+| **Built, not yet confirmed** | Hold-then-move drag, recovery from a stuck touch, what the left screen shows of the right half, swipes |
 | **Tuned to one setup** | The pointer's feel matches one MacBook over USB |
 
 ## The right half is the central
@@ -64,5 +64,6 @@ being taken for it.
 
 ## Vial over Bluetooth
 
-The firmware answers Vial over Bluetooth, but the Vial desktop app (0.7.3, with an old
-hidapi) fails to write to the device on macOS. Use USB.
+vial.rocks in Chrome works over Bluetooth (tried 21 December 2026); a request takes about
+30 ms. The Vial desktop app (0.7.3, with an old hidapi) fails to write to the device over
+Bluetooth on macOS; 0.7.5 has not been tried. Use USB with the desktop app.

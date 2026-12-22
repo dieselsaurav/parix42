@@ -287,7 +287,7 @@ for k in (40, 55, 70, 85, 100, 125, 150, 175, 200):
   handler in pointing.rs are a temporary readout and can go.
 - `press_and_hold` is now the left button held while the finger stays, as QMK's
   `azoteq_iqs5xx.c` has it; it was a right click. `drag` (tap-then-hold) is kept, off.
-- `STUCK_TOUCH`: a touch silent for 12 s has the IC reseeded (System Control 0 bit 3).
+- `STUCK_TOUCH`: a touch silent for 4 s (12 s until 2026-12-21: too long to wait out) has the IC reseeded (System Control 0 bit 3).
 - LP1 / LP2 report rates written (40 / 80 ms); they were the module's stored values.
 - Pointer travel is carried, not queued, while a report waits for the host
   (`PointingProcessor::carry`, `channel::report_queue_busy`).

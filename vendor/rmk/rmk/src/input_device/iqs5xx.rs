@@ -194,7 +194,7 @@ enum DragState {
 /// nothing for `STUCK_TOUCH` has the references taken afresh (RESEED,
 /// System Control 0 bit 3). A real finger resting that long loses its touch
 /// the same way; lifted, the pad rests and corrects itself.
-const STUCK_TOUCH: Duration = Duration::from_secs(12);
+const STUCK_TOUCH: Duration = Duration::from_secs(4);
 const RESEED: [u8; 3] = [0x04, 0x31, 0b0000_1000];
 
 const DRAG_WINDOW: Duration = Duration::from_millis(180);
